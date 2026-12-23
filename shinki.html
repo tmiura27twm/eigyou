@@ -76,6 +76,8 @@
   .grp .gname { font-size: 15.5px; font-weight: 700; }
   .grp .gsub { font-size: 12.5px; color: #777; margin-top: 2px; }
   .more { display: block; width: 100%; margin-top: 4px; }
+  .hb { display: inline-block; background: #fff3e0; color: #e65100; border-radius: 5px; padding: 0 6px; font-size: 11.5px; font-weight: 700; margin-left: 4px; }
+  .quick { display: block; width: 100%; margin-top: 8px; background: #fff3e0; color: #e65100; border: 1px solid #ffb74d; font-size: 15px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -87,6 +89,7 @@
   <div id="detail" class="detail">
     <div class="row"><label for="kw">フリーワード</label><input id="kw" type="search" placeholder="商品・得意先・メーカー・担当"></div>
     <div class="row"><label for="f_maker">メーカー名</label><select id="f_maker"><option value="">すべて</option></select></div>
+    <div class="row"><label for="f_hb">発売区分</label><select id="f_hb"><option value="">すべて</option></select></div>
     <div class="row"><label for="f_cust">得意先名</label><input id="f_cust" type="search" placeholder="例：スマイル 小高"></div>
     <div class="row"><label for="f_prod">商品名</label><input id="f_prod" type="search" placeholder="例：ﾍﾞﾀﾋｽﾁﾝ 12"></div>
     <div class="row"><label for="f_tanto">担当</label><select id="f_tanto"><option value="">全員</option></select></div>
@@ -98,6 +101,7 @@
 
   <!-- ===== メイン：担当別集計 ===== -->
   <div id="home">
+    <button id="quick" class="btn quick" hidden></button>
     <div class="h2"><span>担当別集計</span><small id="upd"></small></div>
     <div class="sum">
       <div><div class="l">件数</div><div class="v" id="h_n">-</div></div>
@@ -130,6 +134,7 @@
       <button data-v="cust">得意先ごと</button>
       <button data-v="maker">メーカーごと</button>
       <button data-v="prod">商品ごと</button>
+      <button data-v="hb">発売区分ごと</button>
       <button data-v="tanto">担当ごと</button>
     </div>
     <div class="sortline">
@@ -148,6 +153,7 @@
 <script>
 // ===== データ元：新規実績スプシの「実績明細」タブ（shinki_report.py が定期的に上書き・今月分のみ） =====
 //   列：A氏名 B新規取引日 C得意先cd D得意先名 E商品cd F商品名 G包装 Hメーカー I単価 J数量 K合計 L粗利2
+//       M発売区分（商品マスタの発売日欄。'2026.12追補品' や 平成の '２９年６月追補品' が混在）
 //   担当別集計はスプシの「担当別集計」タブと同じ計算（明細を氏名ごとに合計）をこの画面で行う
 const SHINKI_SS = "1L9qqgGM66k6swXa3TPWJi-Aq4gqAdHD4xwF9B4h1tz4";
 // 読み込み先URL。営業ツールにログインを付けるときはここを中継(gvBase)に差し替えるだけで済むようにしてある
@@ -162,7 +168,20 @@ let hits = [];
 
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), resultsEl = $('results');
-const FIELDS = ['kw','f_maker','f_cust','f_prod','f_tanto','f_from','f_to'];
+const FIELDS = ['kw','f_maker','f_hb','f_cust','f_prod','f_tanto','f_from','f_to'];
+
+// 発売区分をそろえる：'2026.12追補品'→key'2026.12|追補品' 表示'2026年12月 追補品'
+//   '２９年６月追補品' のような年表記は平成とみなして西暦に直す（2020年以降は西暦表記で登録されている）
+function hbParse(raw){
+  const s=String(raw||'').normalize('NFKC').replace(/\s+/g,'');
+  if(!s) return {key:'', label:''};
+  let m=s.match(/^(\d{4})\.(\d{1,2})(.*)$/), y, mo, rest;
+  if(m){ y=+m[1]; mo=+m[2]; rest=m[3]; }
+  else if((m=s.match(/^(\d{1,2})年(\d{1,2})月(.*)$/))){ y=1988+(+m[1]); mo=+m[2]; rest=m[3]; }
+  else return {key:'0|'+s, label:s};
+  rest=rest||'追補品';
+  return {key:y+'.'+('0'+mo).slice(-2)+'|'+rest, label:y+'年'+mo+'月 '+rest};
+}
 
 function cellV(row,i){ const c=row.c[i]; return (c&&c.v!=null)?c.v:""; }
 function cellF(row,i){ const c=row.c[i]; return c?(c.f!=null?c.f:(c.v!=null?String(c.v):"")):""; }
@@ -193,6 +212,7 @@ window.onShinki = function(resp){
         pcd: cellF(r,4).trim(), prod: cellF(r,5).trim(), pkg: cellF(r,6).trim(), maker: cellF(r,7).trim(),
         tanka: num(cellV(r,8)), qty: num(cellV(r,9)), kin: num(cellV(r,10)), ara: num(cellV(r,11))
       };
+      const h=hbParse(cellF(r,12)); o.hb=h.key; o.hbLabel=h.label;
       o.nT = norm(o.tanto); o.nC = norm(o.cust+' '+o.ccd); o.nP = norm(o.prod+' '+o.pkg+' '+o.pcd); o.nM = norm(o.maker);
       o.nAll = o.nT+'|'+o.nC+'|'+o.nP+'|'+o.nM;
       data.push(o);
@@ -215,6 +235,15 @@ function fillSelects(){
   const ms=$('f_maker');
   Object.keys(mk).sort((a,b)=>mk[b]-mk[a]||a.localeCompare(b,'ja')).forEach(m=>{
     const o=document.createElement('option'); o.value=m; o.textContent=m+'（'+mk[m]+'件）'; ms.appendChild(o); });
+  // 発売区分：新しい順。品数（商品の種類）と件数を添える。記載なしは最後
+  const hb={};
+  data.forEach(d=>{ const k=d.hb; if(!hb[k]) hb[k]={label:d.hbLabel||'(記載なし)', n:0, p:new Set()}; hb[k].n++; hb[k].p.add(d.pcd+'|'+d.pkg); });
+  const hs=$('f_hb');
+  Object.keys(hb).sort((a,b)=>(a===''?1:0)-(b===''?1:0)||b.localeCompare(a)).forEach(k=>{
+    const o=document.createElement('option'); o.value=k||'(none)'; o.textContent=hb[k].label+'（'+hb[k].p.size+'品・'+hb[k].n+'件）'; hs.appendChild(o); });
+  // メイン画面のショートカット：いちばん新しい追補（今月分の新製品）
+  const latest=Object.keys(hb).filter(k=>/^\d{4}\.\d{2}\|/.test(k)).sort().pop();
+  if(latest){ const q=$('quick'); q.dataset.k=latest; q.textContent='🆕 '+hb[latest].label+'だけ見る（'+hb[latest].p.size+'品・'+hb[latest].n+'件）'; q.hidden=false; }
   const dates=[...new Set(data.map(d=>d.date))].sort();
   ['f_from','f_to'].forEach((id,k)=>{
     const s=$(id); s.innerHTML='<option value="">'+(k?'最後':'最初')+'</option>';
@@ -250,7 +279,7 @@ function renderHome(){
 
 // ===== 検索 =====
 function cond(){
-  return { kw: words($('kw').value), maker: $('f_maker').value, cust: words($('f_cust').value),
+  return { kw: words($('kw').value), maker: $('f_maker').value, hb: $('f_hb').value, cust: words($('f_cust').value),
            prod: words($('f_prod').value), tanto: $('f_tanto').value, from: $('f_from').value, to: $('f_to').value };
 }
 function anyCond(){ return FIELDS.some(id=>$(id).value.trim()!==''); }
@@ -267,7 +296,8 @@ function run(){
   hits = data.filter(d=>
     (!c.tanto || d.tanto===c.tanto) &&
     (!c.from || d.date>=c.from) && (!c.to || d.date<=c.to) &&
-    (!c.maker || (d.maker||'(メーカー不明)')===c.maker) && hasAll(d.nC,c.cust) && hasAll(d.nP,c.prod) && hasAll(d.nAll,c.kw));
+    (!c.maker || (d.maker||'(メーカー不明)')===c.maker) &&
+    (!c.hb || d.hb===(c.hb==='(none)'?'':c.hb)) && hasAll(d.nC,c.cust) && hasAll(d.nP,c.prod) && hasAll(d.nAll,c.kw));
   let kin=0, ara=0; hits.forEach(d=>{ kin+=d.kin; ara+=d.ara; });
   $('s_n').textContent=hits.length.toLocaleString(); $('s_kin').textContent=yen(kin); $('s_ara').textContent=yen(ara);
   showChips(c);
@@ -278,7 +308,7 @@ function run(){
 function showChips(c){
   const list=[];
   const add=(lbl,id)=>{ const v=$(id).value.trim(); if(v) list.push([lbl+'：'+v,id]); };
-  add('ワード','kw'); add('メーカー','f_maker'); add('得意先','f_cust'); add('商品','f_prod'); add('担当','f_tanto');
+  add('ワード','kw'); add('メーカー','f_maker'); if($('f_hb').value) list.push(['発売：'+$('f_hb').selectedOptions[0].textContent.replace(/（.*$/,''),'f_hb']); add('得意先','f_cust'); add('商品','f_prod'); add('担当','f_tanto');
   if(c.from||c.to) list.push(['日付：'+(c.from?c.from.slice(5):'')+'〜'+(c.to?c.to.slice(5):''),'f_date']);
   $('chips').innerHTML=list.map(([t,id])=>'<span class="chip">'+esc(t)+'<span class="x" data-id="'+id+'">×</span></span>').join('');
 }
@@ -287,7 +317,8 @@ const GROUP = {
   cust:  { key:d=>d.ccd||d.cust, name:d=>d.cust, sub:d=>'得意先CD '+d.ccd+'／'+d.tanto, field:'f_cust', val:d=>d.cust },
   maker: { key:d=>d.maker, name:d=>d.maker||'(メーカー不明)', sub:()=>'', field:'f_maker', val:d=>d.maker||'(メーカー不明)' },
   prod:  { key:d=>d.pcd+'|'+d.pkg, name:d=>d.prod, sub:d=>d.pkg+'／'+d.maker, field:'f_prod', val:d=>d.prod },
-  tanto: { key:d=>d.tanto, name:d=>d.tanto, sub:()=>'', field:'f_tanto', val:d=>d.tanto }
+  tanto: { key:d=>d.tanto, name:d=>d.tanto, sub:()=>'', field:'f_tanto', val:d=>d.tanto },
+  hb:    { key:d=>d.hb, name:d=>d.hbLabel||'(記載なし)', sub:()=>'', field:'f_hb', val:d=>d.hb||'(none)' }
 };
 
 function render(){
@@ -302,7 +333,7 @@ function render(){
     total=list.length;
     list.slice(0,shown).forEach(d=>{
       html+='<div class="card">'+
-        '<div class="pname">'+esc(d.prod)+'</div>'+
+        '<div class="pname">'+esc(d.prod)+(d.hbLabel?'<span class="hb">'+esc(d.hbLabel)+'</span>':'')+'</div>'+
         '<div class="meta">'+esc(d.pkg)+'／'+esc(d.maker)+'／商品CD '+esc(d.pcd)+'</div>'+
         '<div class="cust">🏥 '+esc(d.cust)+' <span class="meta">('+esc(d.ccd)+')</span></div>'+
         '<div class="meta">'+esc(d.date)+'　担当：'+esc(d.tanto)+'</div>'+
@@ -362,6 +393,10 @@ $('chips').addEventListener('click',e=>{
   const id=e.target.dataset && e.target.dataset.id; if(!id) return;
   if(id==='f_date'){ $('f_from').value=''; $('f_to').value=''; } else $(id).value='';
   run();
+});
+$('quick').addEventListener('click',()=>{
+  FIELDS.forEach(id=>$(id).value=''); $('f_hb').value=$('quick').dataset.k;
+  setView('row'); run(); window.scrollTo(0,0);
 });
 // メインの担当を押す → その人の明細
 $('rank').addEventListener('click',e=>{
