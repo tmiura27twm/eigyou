@@ -181,6 +181,7 @@
 //   列：A氏名 B新規取引日 C得意先cd D得意先名 E商品cd F商品名 G包装 Hメーカー I単価 J数量 K合計 L粗利2
 //       M発売区分（商品マスタの発売日欄。'2026.12追補品' や 平成の '２９年６月追補品' が混在）
 //       N仕切単価（メーカー仕切書の最新単価。仕切書の無い商品は空）
+//       O見出し行だけに更新時刻（'更新 2026-12-23 18:31'）。データ行は空
 //   担当別集計はスプシの「担当別集計」タブと同じ計算（明細を氏名ごとに合計）をこの画面で行う
 const SHINKI_SS = "1L9qqgGM66k6swXa3TPWJi-Aq4gqAdHD4xwF9B4h1tz4";
 // 読み込み先URL。営業ツールにログインを付けるときはここを中継(gvBase)に差し替えるだけで済むようにしてある
@@ -230,9 +231,16 @@ window.onShinki = function(resp){
   try{
     if(resp.status==='error'){ $('hstatus').textContent='読み込みエラー（'+((resp.errors&&resp.errors[0]&&resp.errors[0].detailed_message)||'')+'）'; return; }
     const rows = resp.table.rows;
-    data = [];
+    data = []; updText = "";
     for(const r of rows){
       const tanto = cellF(r,0).trim();
+      if(tanto==='氏名'){                              // 見出し行：O列の更新時刻を拾う
+        const u=cellF(r,14).match(/(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/);
+        if(u){
+          const t=new Date(), today=t.getFullYear()+('0'+(t.getMonth()+1)).slice(-2)+('0'+t.getDate()).slice(-2);
+          updText=(u[1]+u[2]+u[3]===today?'':u[2]+'/'+u[3]+' ')+u[4]+' 更新';   // 今日でなければ日付も出す
+        }
+      }
       if(!tanto || tanto==='氏名' || tanto==='合計') continue;
       const o = {
         tanto, date: cellF(r,1).trim(), ccd: cellF(r,2).trim(), cust: cellF(r,3).trim(),
@@ -246,10 +254,8 @@ window.onShinki = function(resp){
       o.nAll = o.nT+'|'+o.nC+'|'+o.nP+'|'+o.nM;
       data.push(o);
     }
-    const n=new Date();
-    updText=('0'+n.getHours()).slice(-2)+':'+('0'+n.getMinutes()).slice(-2);
     const ds=data.map(d=>d.date).sort();
-    $('upd').textContent=(ds.length?ds[0].slice(5)+'〜'+ds[ds.length-1].slice(5)+'　':'')+updText+' 取得';
+    $('upd').textContent=(ds.length?ds[0].slice(5)+'〜'+ds[ds.length-1].slice(5)+'　':'')+updText;
     fillSelects();
     renderHome();
   }catch(e){ $('hstatus').textContent="データ解析エラー: "+e; }
