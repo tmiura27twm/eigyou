@@ -83,6 +83,16 @@
   .shikiri .v { font-size: 20px; font-weight: 700; color: #e65100; margin-top: 2px; }
   .shikiri .s { font-size: 12px; color: #777; margin-top: 2px; }
   .shikiri .w { font-size: 12px; color: #b71c1c; margin-top: 2px; }
+  .plist { background: #fff; border: 1px solid #ffcc80; border-radius: 10px; margin-top: 10px; }
+  .plist summary { padding: 10px 12px; font-size: 14.5px; font-weight: 700; color: #e65100; cursor: pointer; }
+  .plist .pbtn { display: flex; gap: 8px; padding: 0 12px 8px; }
+  .plist .pbtn button { padding: 6px 10px; font-size: 13px; border: 1px solid #ffb74d; background: #fff; color: #e65100; border-radius: 6px; cursor: pointer; }
+  .plist .items { max-height: 320px; overflow-y: auto; border-top: 1px solid #f3e0c0; }
+  .plist label { display: grid; grid-template-columns: 26px 1fr auto; gap: 6px; align-items: center; padding: 9px 12px; border-bottom: 1px solid #f7f0e4; font-size: 14px; cursor: pointer; }
+  .plist label.off { color: #aaa; text-decoration: line-through; }
+  .plist label input { width: 18px; height: 18px; }
+  .plist label .pn { font-size: 12px; color: #777; text-align: right; white-space: nowrap; }
+  .plist label.off .pn { color: #bbb; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -129,6 +139,11 @@
   <div id="res" hidden>
     <span class="back" id="back">← 担当別集計に戻る</span>
     <div class="chips" id="chips"></div>
+    <details class="plist" id="plist" open hidden>
+      <summary id="plsum">商品の選択</summary>
+      <div class="pbtn"><button id="pl_all">すべてチェック</button><button id="pl_none">すべて外す</button></div>
+      <div class="items" id="plitems"></div>
+    </details>
     <div class="sum" style="margin-top:10px">
       <div><div class="l">件数</div><div class="v" id="s_n">-</div></div>
       <div><div class="l">合計金額</div><div class="v" id="s_kin">-</div></div>
@@ -312,6 +327,10 @@ function run(){
     (!c.from || d.date>=c.from) && (!c.to || d.date<=c.to) &&
     (!c.maker || (d.maker||'(メーカー不明)')===c.maker) &&
     (!c.hb || d.hb===(c.hb==='(none)'?'':c.hb)) && hasAll(d.nC,c.cust) && hasAll(d.nP,c.prod) && hasAll(d.nAll,c.kw));
+  // 追補を選んでいるときは、商品の選択（チェックを外した商品は除外）
+  const useEx = c.hb && c.hb!=='(none)';
+  if(useEx){ loadExcl(c.hb); const ex=exclOf(c.hb); if(ex.size) hits=hits.filter(d=>!ex.has(d.prod)); }
+  showPlist(useEx?c.hb:null);
   let kin=0, ara=0; hits.forEach(d=>{ kin+=d.kin; ara+=d.ara; });
   $('s_n').textContent=hits.length.toLocaleString(); $('s_kin').textContent=yen(kin); $('s_ara').textContent=yen(ara);
   showShikiri(c);
@@ -336,11 +355,41 @@ function showShikiri(c){
   $('sk_w').textContent=miss?'※仕切書がまだ無い商品 '+miss+'件は合計に入っていません':'';
 }
 
+// ===== 商品の選択（追補ごとに、外した商品名を覚えておく） =====
+const EXCL = {};
+function exclOf(k){ return EXCL[k] || (EXCL[k]=new Set()); }
+function loadExcl(k){
+  if(EXCL[k]) return;
+  try{ EXCL[k]=new Set(JSON.parse(localStorage.getItem('shinkiExcl:'+k)||'[]')); }catch(e){ EXCL[k]=new Set(); }
+}
+function saveExcl(k){ try{ localStorage.setItem('shinkiExcl:'+k, JSON.stringify([...exclOf(k)])); }catch(e){} }
+let plistKey = null;
+function showPlist(k){
+  const box=$('plist');
+  if(!k){ box.hidden=true; plistKey=null; return; }
+  box.hidden=false;
+  const ex=exclOf(k);
+  if(plistKey!==k){                    // 追補が変わったときだけ一覧を作り直す（チェック操作中に崩れないように）
+    plistKey=k;
+    const m={};
+    data.forEach(d=>{ if(d.hb!==k) return; const x=m[d.prod]||(m[d.prod]={n:0,kin:0,mk:d.maker}); x.n++; x.kin+=d.kin; });
+    const names=Object.keys(m).sort((a,b)=>a.localeCompare(b,'ja'));
+    $('plitems').innerHTML=names.map(nm=>
+      '<label data-p="'+esc(nm)+'"><input type="checkbox" value="'+esc(nm)+'"><span>'+esc(nm)+'</span>'+
+      '<span class="pn">'+m[nm].n+'件<br>'+yen(m[nm].kin)+'円</span></label>').join('');
+  }
+  const boxes=[...$('plitems').querySelectorAll('input')];
+  boxes.forEach(b=>{ b.checked=!ex.has(b.value); b.parentNode.classList.toggle('off',!b.checked); });
+  const on=boxes.filter(b=>b.checked).length;
+  $('plsum').textContent='商品の選択（'+boxes.length+'品中 '+on+'品）'+(on<boxes.length?'　'+(boxes.length-on)+'品を除外中':'');
+}
+
 function showChips(c){
   const list=[];
   const add=(lbl,id)=>{ const v=$(id).value.trim(); if(v) list.push([lbl+'：'+v,id]); };
   add('ワード','kw'); add('メーカー','f_maker'); if($('f_hb').value) list.push(['発売：'+$('f_hb').selectedOptions[0].textContent.replace(/（.*$/,''),'f_hb']); add('得意先','f_cust'); add('商品','f_prod'); add('担当','f_tanto');
   if(c.from||c.to) list.push(['日付：'+(c.from?c.from.slice(5):'')+'〜'+(c.to?c.to.slice(5):''),'f_date']);
+  if(c.hb && c.hb!=='(none)' && exclOf(c.hb).size) list.push(['除外：'+exclOf(c.hb).size+'品','excl']);
   $('chips').innerHTML=list.map(([t,id])=>'<span class="chip">'+esc(t)+'<span class="x" data-id="'+id+'">×</span></span>').join('');
 }
 
@@ -422,9 +471,21 @@ $('view').addEventListener('click',e=>{
 });
 $('chips').addEventListener('click',e=>{
   const id=e.target.dataset && e.target.dataset.id; if(!id) return;
-  if(id==='f_date'){ $('f_from').value=''; $('f_to').value=''; } else $(id).value='';
+  if(id==='f_date'){ $('f_from').value=''; $('f_to').value=''; }
+  else if(id==='excl'){ const k=$('f_hb').value; exclOf(k).clear(); saveExcl(k); }
+  else $(id).value='';
   run();
 });
+// 商品のチェック操作
+$('plitems').addEventListener('change',e=>{
+  const b=e.target; if(b.type!=='checkbox') return;
+  const k=$('f_hb').value, ex=exclOf(k);
+  if(b.checked) ex.delete(b.value); else ex.add(b.value);
+  saveExcl(k); run();
+});
+$('pl_all').addEventListener('click',e=>{ e.preventDefault(); const k=$('f_hb').value; exclOf(k).clear(); saveExcl(k); run(); });
+$('pl_none').addEventListener('click',e=>{ e.preventDefault(); const k=$('f_hb').value, ex=exclOf(k);
+  $('plitems').querySelectorAll('input').forEach(b=>ex.add(b.value)); saveExcl(k); run(); });
 $('quick').addEventListener('click',()=>{
   FIELDS.forEach(id=>$(id).value=''); $('f_hb').value=$('quick').dataset.k;
   setView('row'); run(); window.scrollTo(0,0);
