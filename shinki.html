@@ -86,7 +86,7 @@
   <button id="dtog" class="btn sub searchopen">🔍 詳細検索</button>
   <div id="detail" class="detail">
     <div class="row"><label for="kw">フリーワード</label><input id="kw" type="search" placeholder="商品・得意先・メーカー・担当"></div>
-    <div class="row"><label for="f_maker">メーカー名</label><input id="f_maker" type="search" placeholder="例：東和"></div>
+    <div class="row"><label for="f_maker">メーカー名</label><select id="f_maker"><option value="">すべて</option></select></div>
     <div class="row"><label for="f_cust">得意先名</label><input id="f_cust" type="search" placeholder="例：スマイル 小高"></div>
     <div class="row"><label for="f_prod">商品名</label><input id="f_prod" type="search" placeholder="例：ﾍﾞﾀﾋｽﾁﾝ 12"></div>
     <div class="row"><label for="f_tanto">担当</label><select id="f_tanto"><option value="">全員</option></select></div>
@@ -210,6 +210,11 @@ function fillSelects(){
   const tantos=[...new Set(data.map(d=>d.tanto))].sort((a,b)=>a.localeCompare(b,'ja'));
   const sel=$('f_tanto');
   tantos.forEach(t=>{ const o=document.createElement('option'); o.value=t; o.textContent=t; sel.appendChild(o); });
+  // メーカーは件数の多い順に選択肢へ（今月出ているメーカーだけ）
+  const mk={}; data.forEach(d=>{ const m=d.maker||'(メーカー不明)'; mk[m]=(mk[m]||0)+1; });
+  const ms=$('f_maker');
+  Object.keys(mk).sort((a,b)=>mk[b]-mk[a]||a.localeCompare(b,'ja')).forEach(m=>{
+    const o=document.createElement('option'); o.value=m; o.textContent=m+'（'+mk[m]+'件）'; ms.appendChild(o); });
   const dates=[...new Set(data.map(d=>d.date))].sort();
   ['f_from','f_to'].forEach((id,k)=>{
     const s=$(id); s.innerHTML='<option value="">'+(k?'最後':'最初')+'</option>';
@@ -245,7 +250,7 @@ function renderHome(){
 
 // ===== 検索 =====
 function cond(){
-  return { kw: words($('kw').value), maker: words($('f_maker').value), cust: words($('f_cust').value),
+  return { kw: words($('kw').value), maker: $('f_maker').value, cust: words($('f_cust').value),
            prod: words($('f_prod').value), tanto: $('f_tanto').value, from: $('f_from').value, to: $('f_to').value };
 }
 function anyCond(){ return FIELDS.some(id=>$(id).value.trim()!==''); }
@@ -262,7 +267,7 @@ function run(){
   hits = data.filter(d=>
     (!c.tanto || d.tanto===c.tanto) &&
     (!c.from || d.date>=c.from) && (!c.to || d.date<=c.to) &&
-    hasAll(d.nM,c.maker) && hasAll(d.nC,c.cust) && hasAll(d.nP,c.prod) && hasAll(d.nAll,c.kw));
+    (!c.maker || (d.maker||'(メーカー不明)')===c.maker) && hasAll(d.nC,c.cust) && hasAll(d.nP,c.prod) && hasAll(d.nAll,c.kw));
   let kin=0, ara=0; hits.forEach(d=>{ kin+=d.kin; ara+=d.ara; });
   $('s_n').textContent=hits.length.toLocaleString(); $('s_kin').textContent=yen(kin); $('s_ara').textContent=yen(ara);
   showChips(c);
@@ -280,7 +285,7 @@ function showChips(c){
 
 const GROUP = {
   cust:  { key:d=>d.ccd||d.cust, name:d=>d.cust, sub:d=>'得意先CD '+d.ccd+'／'+d.tanto, field:'f_cust', val:d=>d.cust },
-  maker: { key:d=>d.maker, name:d=>d.maker||'(メーカー不明)', sub:()=>'', field:'f_maker', val:d=>d.maker },
+  maker: { key:d=>d.maker, name:d=>d.maker||'(メーカー不明)', sub:()=>'', field:'f_maker', val:d=>d.maker||'(メーカー不明)' },
   prod:  { key:d=>d.pcd+'|'+d.pkg, name:d=>d.prod, sub:d=>d.pkg+'／'+d.maker, field:'f_prod', val:d=>d.prod },
   tanto: { key:d=>d.tanto, name:d=>d.tanto, sub:()=>'', field:'f_tanto', val:d=>d.tanto }
 };
@@ -343,7 +348,7 @@ function clearAll(){ FIELDS.forEach(id=>$(id).value=''); setView('row'); run(); 
 // --- 操作 ---
 function search(){ document.activeElement && document.activeElement.blur(); openDetail(false); setView('row'); run(); }
 $('btn').addEventListener('click', search);
-['kw','f_maker','f_cust','f_prod'].forEach(id=>$(id).addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); search(); } }));
+['kw','f_cust','f_prod'].forEach(id=>$(id).addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); search(); } }));
 $('dtog').addEventListener('click',()=>openDetail(!$('detail').classList.contains('open')));
 $('clr').addEventListener('click',()=>{ FIELDS.forEach(id=>$(id).value=''); });
 $('back').addEventListener('click', clearAll);
