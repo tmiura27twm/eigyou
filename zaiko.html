@@ -19,14 +19,28 @@
   #btn:active { opacity: .8; }
   .hint { font-size: 12px; color: #888; margin: 4px 0 8px; }
   .status { font-size: 14px; color: #555; margin: 8px 0; }
-  .card { background: #fff; border: 1px solid #e3e5e4; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
-  .cardhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .pname { font-size: 16px; font-weight: 700; }
-  .pmeta { font-size: 12px; color: #777; margin-top: 2px; }
-  .pprice { font-size: 12.5px; margin-top: 4px; color: #37474f; }
+  /* 一覧は1商品をできるだけ低くして、多くの商品を見せる。ロット明細は押した時だけポップアップで出す */
+  .card { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer;
+          background: #fff; border: 1px solid #e3e5e4; border-radius: 8px; padding: 8px 12px; margin-bottom: 6px; }
+  .card:active { background: #eef6f3; }
+  .card:focus-visible { outline: 2px solid #0F6E56; }
+  .cardhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .pname { font-size: 15px; font-weight: 700; line-height: 1.35; }
+  .card .pname { color: #0F6E56; }
+  .pmeta { font-size: 12px; color: #777; margin-top: 1px; }
+  .pprice { font-size: 12.5px; margin-top: 2px; color: #37474f; }
   .pprice b { color: #0F6E56; }
   .pprice .nb { display: inline-block; background: #fde7e7; color: #b71c1c; border-radius: 5px; padding: 1px 7px; font-weight: 700; }
   .total { font-size: 14px; font-weight: 700; color: #0F6E56; white-space: nowrap; }
+  .total.zero { color: #b00; }
+  .lotn { font-size: 11.5px; color: #888; text-align: right; margin-top: 3px; white-space: nowrap; }
+  /* ロット明細のポップアップ */
+  .ov { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20;
+        align-items: center; justify-content: center; padding: 16px; }
+  .ov.on { display: flex; }
+  .pop { background: #fff; border-radius: 12px; width: 100%; max-width: 600px; max-height: 85vh; overflow-y: auto; padding: 14px 16px 16px; }
+  .pophead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .popx { flex: none; border: none; background: #eceff1; color: #37474f; border-radius: 8px; padding: 9px 14px; font-size: 14px; font-weight: 700; cursor: pointer; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
   th { text-align: left; color: #888; font-weight: 500; border-bottom: 1px solid #eee; padding: 6px 4px; }
   td { padding: 6px 4px; border-bottom: 1px solid #f2f2f2; }
@@ -34,8 +48,8 @@
   .qty { font-weight: 700; }
   .zero { color: #b00; }
   /* 発注残・新規可能数（発注残シートに載っている商品だけ表示） */
-  .supply { font-size: 12.5px; margin-top: 5px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .supply .chip { display: inline-block; border-radius: 5px; padding: 2px 8px; font-weight: 700; }
+  .supply { font-size: 12.5px; margin-top: 3px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .supply .chip { display: inline-block; border-radius: 5px; padding: 1px 7px; font-weight: 700; }
   .supply .c-zan { background: #e8f0fe; color: #1a56b8; }
   .supply .c-ok  { background: #e6f4ea; color: #137333; }
   .supply .c-ng  { background: #fde7e7; color: #b71c1c; }
@@ -50,10 +64,14 @@
     <input id="kw" type="search" placeholder="商品名・CD・包装で検索（スペースで複合）" autofocus>
     <button id="btn">検索</button>
   </div>
-  <div class="hint">例：「ﾚﾊﾞﾐﾋﾟﾄﾞ 500」　半角カナ・全角どちらでもOK</div>
+  <div class="hint">例：「ﾚﾊﾞﾐﾋﾟﾄﾞ 500」　半角カナ・全角どちらでもOK<br>商品を押すと、ロット・使用期限・入庫日・備考が出ます</div>
   <div id="status" class="status">在庫データ読み込み中...</div>
   <div id="results"></div>
 </div>
+<div id="ov" class="ov"><div class="pop" role="dialog" aria-modal="true" aria-labelledby="popname">
+  <div class="pophead"><div id="poptitle"></div><button type="button" id="popx" class="popx">閉じる</button></div>
+  <div id="popbody"></div>
+</div></div>
 
 <script>
 // ===== データ元（リンク共有スプレッドシートを直接読む。検索はスマホ内＝一瞬） =====
@@ -214,15 +232,14 @@ function doSearch(){
   render(list.slice(0,50));
 }
 
+let shown=[];   // 一覧に出している商品（押された時に明細を引く）
+
 function render(list){
+  shown=list;
   if(!list.length){ statusEl.textContent='該当する商品が見つかりませんでした。'; resultsEl.innerHTML=''; return; }
   statusEl.textContent = list.length+' 件ヒット'+(updText?'（'+updText+' 取得）':'');
   let html='';
-  list.forEach(p=>{
-    const rows=p.lots.map(l=>{
-      const z=(l.stock===0||l.stock==='—')?' zero':'';
-      return '<tr><td>'+esc(l.lot)+'</td><td class="qty'+z+'">'+esc(l.stock)+'</td><td>'+esc(l.expiry)+'</td><td>'+esc(l.indate)+'</td><td>'+esc(l.note)+'</td></tr>';
-    }).join('');
+  list.forEach((p,i)=>{
     let priceLine='';
     if(p.yakka!=null){
       priceLine='<div class="pprice">薬価 <b>'+yen(p.yakka)+'</b>　原価 <b>'+yen(p.genka)+'</b>　'+
@@ -250,15 +267,49 @@ function render(list){
       }
       if(s) supplyLine='<div class="supply">'+s+'</div>';
     }
-    html+='<div class="card"><div class="cardhead"><div>'+
+    html+='<button type="button" class="card" data-i="'+i+'"><div class="cardhead"><div>'+
       '<div class="pname">'+esc(p.name)+'</div>'+
-      '<div class="pmeta">包装: '+esc(p.pkg)+' ／ 商品CD: '+esc(p.code||'－')+'</div>'+priceLine+supplyLine+
-      '</div><div class="total">合計 '+p.total+'</div></div>'+
-      '<table><thead><tr><th>ロット</th><th>在庫数</th><th>使用期限</th><th>入庫日</th><th>備考</th></tr></thead>'+
-      '<tbody>'+rows+'</tbody></table></div>';
+      '<div class="pmeta">包装: '+esc(p.pkg)+' ／ 商品CD: '+esc(p.code||'－')+'</div>'+
+      '</div><div><div class="total'+(p.total>0?'':' zero')+'">合計 '+p.total+'</div>'+
+      '<div class="lotn">ロット '+p.lots.length+'件 ›</div></div></div>'+priceLine+supplyLine+'</button>';
   });
   resultsEl.innerHTML=html;
 }
+
+// ===== ロット明細のポップアップ =====
+const ovEl=document.getElementById('ov');
+let popFrom=null;   // 閉じた後に戻すカード
+function openLots(i,el){
+  const p=shown[i]; if(!p||ovEl.classList.contains('on')) return;
+  const rows=p.lots.map(l=>{
+    const z=(l.stock===0||l.stock==='—')?' zero':'';
+    return '<tr><td>'+esc(l.lot)+'</td><td class="qty'+z+'">'+esc(l.stock)+'</td><td>'+esc(l.expiry)+'</td><td>'+esc(l.indate)+'</td><td>'+esc(l.note)+'</td></tr>';
+  }).join('');
+  document.getElementById('poptitle').innerHTML='<div class="pname" id="popname">'+esc(p.name)+'</div>'+
+    '<div class="pmeta">包装: '+esc(p.pkg)+' ／ 商品CD: '+esc(p.code||'－')+'</div>'+
+    '<div class="total'+(p.total>0?'':' zero')+'">合計 '+p.total+'</div>';
+  document.getElementById('popbody').innerHTML=
+    '<table><thead><tr><th>ロット</th><th>在庫数</th><th>使用期限</th><th>入庫日</th><th>備考</th></tr></thead><tbody>'+rows+'</tbody></table>';
+  popFrom=el;
+  ovEl.classList.add('on'); ovEl.firstElementChild.scrollTop=0;
+  document.body.style.overflow='hidden';
+  history.pushState({lots:1},'');              // スマホの「戻る」でメニューへ飛ばず、ポップアップだけ閉じる
+  document.getElementById('popx').focus();
+}
+function hideLots(){
+  if(!ovEl.classList.contains('on')) return;
+  ovEl.classList.remove('on'); document.body.style.overflow='';
+  if(popFrom) popFrom.focus({preventScroll:true});
+}
+function closeLots(){   // 先に必ず画面から消し、その後で履歴を1つ戻す（戻る処理が効かなくても閉じる）
+  if(!ovEl.classList.contains('on')) return;
+  hideLots(); if(history.state&&history.state.lots) history.back();
+}
+window.addEventListener('popstate', hideLots);
+resultsEl.addEventListener('click', e=>{ const c=e.target.closest('.card'); if(c) openLots(Number(c.dataset.i),c); });
+document.getElementById('popx').addEventListener('click', closeLots);
+ovEl.addEventListener('click', e=>{ if(e.target===ovEl) closeLots(); });   // 外側を押しても閉じる
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeLots(); });
 
 document.getElementById('btn').addEventListener('click', doSearch);
 kwEl.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); kwEl.blur(); doSearch(); } });
