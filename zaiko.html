@@ -43,6 +43,9 @@
   .supbox.b1 { border-color: #f0d58a; background: #fff8e1; }
   .supbox.b2 { border-color: #efb3b3; background: #fdf0f0; }
   .supbox .when { font-size: 11.5px; color: #6b6b6b; }
+  .card.none { background: #f3f4f5; }      /* 在庫なし（供給状況の一覧だけにある商品） */
+  .more { width: 100%; padding: 12px; margin: 4px 0 12px; font-size: 14px; font-weight: 700; color: #0F6E56; background: #fff; border: 1px solid #0F6E56; border-radius: 8px; cursor: pointer; }
+  .nolot { margin: 12px 0 2px; font-size: 13.5px; font-weight: 700; color: #b00; }
   /* ロット明細のポップアップ */
   .ov { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20;
         align-items: center; justify-content: center; padding: 16px; }
@@ -73,7 +76,7 @@
     <input id="kw" type="search" placeholder="商品名・CD・包装で検索（スペースで複合）" autofocus>
     <button id="btn">検索</button>
   </div>
-  <div class="hint">例：「ﾚﾊﾞﾐﾋﾟﾄﾞ 500」　半角カナ・全角どちらでもOK<br>商品を押すと、ロット・使用期限・供給状況などが出ます</div>
+  <div class="hint">例：「ﾚﾊﾞﾐﾋﾟﾄﾞ 500」　半角カナ・全角どちらでもOK<br>商品を押すと、ロット・使用期限・供給状況などが出ます<br>在庫なしの商品も、1年以内に出庫があれば後ろに出ます</div>
   <div id="status" class="status">在庫データ読み込み中...</div>
   <div id="results"></div>
 </div>
@@ -154,8 +157,9 @@ window.onMaster = function(resp){
       const g=Number(String(cellV(r,3)).replace(/[,\s]/g,""))||0;
       // 頭の0が落ちて別の商品とCDが重なる品があるため、商品名も合わせて引く
       const v=(y>0||g>0)?[y,g]:null;
-      prices[kKey(cd,cellF(r,1))]=v;
-      prices[cd]=(cd in prices)?null:v;
+      const c0=normCd(cd);
+      prices[kKey(c0,cellF(r,1))]=v;
+      prices[c0]=(c0 in prices)?null:v;
     }
     ready();
   }catch(e){ prices={}; ready(); }
@@ -220,11 +224,11 @@ function kyokyuRows(resp, need){
 const kKey=(a,b)=>a+'|'+normalize(b).replace(/\s/g,'');
 window.onKyokyu = function(resp){
   try{
-    const k={cd:{},nm:{}};
+    const k={cd:{},nm:{},list:[]};
     kyokyuRows(resp,['出荷状況','商品CD','商品名','包装','出荷量','理由','解除・解消の見込み','見込み時期','状況の更新日']).forEach(r=>{
-      const o={status:r[0],volume:r[4],reason:r[5],outlook:r[6],when:r[7],updated:r[8]};
+      const o={code:r[1],name:r[2],pkg:r[3],status:r[0],volume:r[4],reason:r[5],outlook:r[6],when:r[7],updated:r[8]};
       // 頭の0が落ちると別の商品と同じCDになる品があるため（例 00290019 と 290019）、必ず商品名も合わせる
-      k.cd[kKey(normCd(r[1]),r[2])]=o;
+      k.cd[kKey(normCd(r[1]),r[2])]=o; k.list.push(o);
       const n=kKey(normalize(r[2]).replace(/\s/g,''),r[3]);
       k.nm[n]=(n in k.nm && (!k.nm[n]||k.nm[n].status!==o.status)) ? null : o;   // 状況が割れる時は使わない
     });
@@ -268,8 +272,26 @@ function supBox(p){
   if(w.length) L.push('<span class="when">'+w.join(' ／ ')+'</span>');
   return '<div class="supbox b'+n+'">'+L.map(x=>'<div>'+x+'</div>').join('')+'</div>';
 }
-// 検索した後に供給状況が届いた時、印だけ付け直す
-function redraw(){ if(shown.length && !ovEl.classList.contains('on')) render(shown); }
+// 検索した後に供給状況が届いた時、同じ言葉で出し直す
+function redraw(){ if(lastKw && !ovEl.classList.contains('on')) search(lastKw); }
+
+// 在庫のない商品（供給状況の一覧にあって、在庫データにない品）
+//   同じ商品名・包装の在庫がある時は出さない（商品CDが新旧2つある品で「在庫なし」と誤解させないため）
+let noStock=null, noStockOf=null;
+function noStockItems(){
+  if(!kyokyu||!inv) return [];
+  if(noStock && noStockOf[0]===kyokyu && noStockOf[1]===inv) return noStock;
+  const np=(n,p)=>kKey(normalize(n).replace(/\s/g,''),p), cds=new Set(), nms=new Set(), seen={};
+  inv.forEach(r=>{ if(r.code) cds.add(kKey(normCd(r.code),r.name)); nms.add(np(r.name,r.pkg)); });
+  noStock=kyokyu.list.filter(o=>{
+    const n=np(o.name,o.pkg);
+    if(cds.has(kKey(normCd(o.code),o.name))||nms.has(n)) return false;
+    if(seen[n]===o.status) return false;           // 新旧CDで同じ中身が2つ並ぶのを防ぐ
+    seen[n]=o.status; return true;
+  });
+  noStockOf=[kyokyu,inv];
+  return noStock;
+}
 
 function ready(){
   if(inv===null||prices===null||hachu===null||shinki===null)return;
@@ -280,10 +302,15 @@ function normalize(s){ return String(s||"").normalize('NFKC').toLowerCase(); }
 function esc(s){ return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 function yen(n){ return n==null?'-':Number(n).toLocaleString('ja-JP')+'円'; }
 
+let lastKw='';
 function doSearch(){
   const kwRaw = kwEl.value.trim();
   if(!kwRaw){ kwEl.focus(); return; }
+  limit=PAGE; search(kwRaw);
+}
+function search(kwRaw){
   if(inv===null){ statusEl.textContent="在庫データ読み込み中です。少し待ってから再度検索してください。"; return; }
+  lastKw = kwRaw;
   const kw = normalize(kwRaw).split(/[\s　]+/).filter(k=>k);
   const groups={}, order=[];
   for(const row of inv){
@@ -294,10 +321,16 @@ function doSearch(){
     groups[key].total += isNaN(row.stock)?0:row.stock;
     groups[key].lots.push({lot:row.lot, stock:isNaN(row.stock)?'—':row.stock, expiry:row.expiry, indate:row.indate, note:row.note});
   }
+  for(const o of noStockItems()){
+    const target = normalize(o.name+' '+o.code+' '+o.pkg);
+    if(!kw.every(k=>target.indexOf(k)!==-1))continue;
+    const key='none|'+o.code+'|'+o.name+'|'+o.pkg;
+    groups[key]={code:o.code,name:o.name,pkg:o.pkg,total:0,lots:[],none:true}; order.push(key);
+  }
   const list = order.map(k=>{
     const g=groups[k];
     g.lots.sort((a,b)=>String(a.expiry).localeCompare(String(b.expiry)));
-    const pk=kKey(g.code,g.name), p=(pk in prices)?prices[pk]:prices[g.code];
+    const c0=normCd(g.code), pk=kKey(c0,g.name), p=prices&&((pk in prices)?prices[pk]:prices[c0]);
     if(p&&p[0]>0){ g.yakka=p[0]; g.genka=p[1]; g.nebiki=Math.round((1-p[1]/p[0])*1000)/10; }
     const h=hachu&&hachu[normCd(g.code)];   // 商品CDで照合（同名で包装違いがあるため名前では引かない）
     if(h){
@@ -306,18 +339,22 @@ function doSearch(){
     }
     return g;
   });
-  list.sort((a,b)=>b.total-a.total);
-  render(list.slice(0,50));
+  list.sort((a,b)=>(a.none?1:0)-(b.none?1:0) || b.total-a.total);   // 在庫なしは必ず後ろ
+  render(list);
 }
 
-let shown=[];   // 一覧に出している商品（押された時に明細を引く）
+let shown=[];   // 見つかった商品（押された時に明細を引く）
+const PAGE=50;
+let limit=PAGE;  // 一覧に出す件数（「さらに表示」で増える）
 
 function render(list){
   shown=list;
   if(!list.length){ statusEl.textContent='該当する商品が見つかりませんでした。'; resultsEl.innerHTML=''; return; }
-  statusEl.textContent = list.length+' 件ヒット'+(updText?'（'+updText+' 取得）':'');
+  const none=list.filter(p=>p.none).length, view=list.slice(0,limit);
+  statusEl.textContent = list.length+' 件ヒット'+(list.length>view.length?'・'+view.length+' 件を表示中':'')+
+    '（'+[none?'在庫なし '+none+' 件':'', updText?updText+' 取得':''].filter(x=>x).join('・')+'）';
   let html='';
-  list.forEach((p,i)=>{
+  view.forEach((p,i)=>{
     let priceLine='';
     if(p.yakka!=null){
       priceLine='<div class="pprice">薬価 <b>'+yen(p.yakka)+'</b>　原価 <b>'+yen(p.genka)+'</b>　'+
@@ -345,12 +382,14 @@ function render(list){
       }
       if(s) supplyLine='<div class="supply">'+s+'</div>';
     }
-    html+='<button type="button" class="card" data-i="'+i+'"><div class="cardhead"><div>'+
+    html+='<button type="button" class="card'+(p.none?' none':'')+'" data-i="'+i+'"><div class="cardhead"><div>'+
       '<div class="pname">'+supBadge(p)+esc(p.name)+'</div>'+
       '<div class="pmeta">包装: '+esc(p.pkg)+' ／ 商品CD: '+esc(p.code||'－')+'</div>'+
-      '</div><div><div class="total'+(p.total>0?'':' zero')+'">合計 '+p.total+'</div>'+
-      '<div class="lotn">ロット '+p.lots.length+'件 ›</div></div></div>'+priceLine+supplyLine+'</button>';
+      '</div><div><div class="total'+(p.total>0?'':' zero')+'">'+(p.none?'在庫なし':'合計 '+p.total)+'</div>'+
+      '<div class="lotn">'+(p.none?'詳しく':'ロット '+p.lots.length+'件')+' ›</div></div></div>'+priceLine+supplyLine+'</button>';
   });
+  const rest=list.length-view.length;
+  if(rest>0) html+='<button type="button" class="more">さらに表示（残り '+rest+' 件）</button>';
   resultsEl.innerHTML=html;
 }
 
@@ -365,9 +404,9 @@ function openLots(i,el){
   }).join('');
   document.getElementById('poptitle').innerHTML='<div class="pname" id="popname">'+esc(p.name)+'</div>'+
     '<div class="pmeta">包装: '+esc(p.pkg)+' ／ 商品CD: '+esc(p.code||'－')+'</div>'+
-    '<div class="total'+(p.total>0?'':' zero')+'">合計 '+p.total+'</div>';
-  document.getElementById('popbody').innerHTML=supBox(p)+
-    '<table><thead><tr><th>ロット</th><th>在庫数</th><th>使用期限</th><th>入庫日</th><th>備考</th></tr></thead><tbody>'+rows+'</tbody></table>';
+    '<div class="total'+(p.total>0?'':' zero')+'">'+(p.none?'在庫なし':'合計 '+p.total)+'</div>';
+  document.getElementById('popbody').innerHTML=supBox(p)+(p.none?'<div class="nolot">今は在庫がありません</div>':
+    '<table><thead><tr><th>ロット</th><th>在庫数</th><th>使用期限</th><th>入庫日</th><th>備考</th></tr></thead><tbody>'+rows+'</tbody></table>');
   popFrom=el;
   ovEl.classList.add('on'); ovEl.firstElementChild.scrollTop=0;
   document.body.style.overflow='hidden';
@@ -384,7 +423,10 @@ function closeLots(){   // 先に必ず画面から消し、その後で履歴�
   hideLots(); if(history.state&&history.state.lots) history.back();
 }
 window.addEventListener('popstate', hideLots);
-resultsEl.addEventListener('click', e=>{ const c=e.target.closest('.card'); if(c) openLots(Number(c.dataset.i),c); });
+resultsEl.addEventListener('click', e=>{
+  if(e.target.closest('.more')){ limit+=PAGE; render(shown); return; }
+  const c=e.target.closest('.card'); if(c) openLots(Number(c.dataset.i),c);
+});
 document.getElementById('popx').addEventListener('click', closeLots);
 ovEl.addEventListener('click', e=>{ if(e.target===ovEl) closeLots(); });   // 外側を押しても閉じる
 document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeLots(); });
