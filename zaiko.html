@@ -34,6 +34,15 @@
   .total { font-size: 14px; font-weight: 700; color: #0F6E56; white-space: nowrap; }
   .total.zero { color: #b00; }
   .lotn { font-size: 11.5px; color: #888; text-align: right; margin-top: 3px; white-space: nowrap; }
+  /* 供給状況（厚労省データ）の印 */
+  .sup { display: inline-block; border-radius: 4px; padding: 0 6px; font-size: 11.5px; line-height: 19px; font-weight: 700; white-space: nowrap; vertical-align: 1px; }
+  .sup0 { background: #e6f4ea; color: #137333; }
+  .sup1 { background: #ffe08a; color: #5c3c00; }
+  .sup2 { background: #b71c1c; color: #fff; }
+  .supbox { border: 1px solid #dfe3e1; background: #f7f9f8; border-radius: 8px; padding: 8px 10px; margin-top: 10px; font-size: 12.5px; line-height: 1.6; }
+  .supbox.b1 { border-color: #f0d58a; background: #fff8e1; }
+  .supbox.b2 { border-color: #efb3b3; background: #fdf0f0; }
+  .supbox .when { font-size: 11.5px; color: #6b6b6b; }
   /* ロット明細のポップアップ */
   .ov { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20;
         align-items: center; justify-content: center; padding: 16px; }
@@ -42,7 +51,7 @@
   .pophead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
   .popx { flex: none; border: none; background: #eceff1; color: #37474f; border-radius: 8px; padding: 9px 14px; font-size: 14px; font-weight: 700; cursor: pointer; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
-  th { text-align: left; color: #888; font-weight: 500; border-bottom: 1px solid #eee; padding: 6px 4px; }
+  th { text-align: left; white-space: nowrap; color: #888; font-weight: 500; border-bottom: 1px solid #eee; padding: 6px 4px; }
   td { padding: 6px 4px; border-bottom: 1px solid #f2f2f2; }
   td:last-child { color: #666; font-size: 12px; max-width: 160px; word-break: break-all; }
   .qty { font-weight: 700; }
@@ -64,7 +73,7 @@
     <input id="kw" type="search" placeholder="商品名・CD・包装で検索（スペースで複合）" autofocus>
     <button id="btn">検索</button>
   </div>
-  <div class="hint">例：「ﾚﾊﾞﾐﾋﾟﾄﾞ 500」　半角カナ・全角どちらでもOK<br>商品を押すと、ロット・使用期限・入庫日・備考が出ます</div>
+  <div class="hint">例：「ﾚﾊﾞﾐﾋﾟﾄﾞ 500」　半角カナ・全角どちらでもOK<br>商品を押すと、ロット・使用期限・供給状況などが出ます</div>
   <div id="status" class="status">在庫データ読み込み中...</div>
   <div id="results"></div>
 </div>
@@ -79,12 +88,16 @@ const ZAIKO_SS  = "1yxdl0YUaEgmYmtUwfptDh1akwH6UCaljScuqbRr-mi8";   // 在庫ス
 const MASTER_SS = "1GY-hwG62879m_U0QvRZ_VwWBTsXtrr5436iXYZESTjo";   // マスター（A:CD I:包装薬価 J:仕入単価）
 const HACHU_SS  = "1z5r4lf66DRjWbMvzNRevPaHbBy_n5On-lvMpArJDwNA";   // 発注残（A:商品CD E:発注残 R:新規可能数）
 const SHINKI_SS = "1L9qqgGM66k6swXa3TPWJi-Aq4gqAdHD4xwF9B4h1tz4";   // 新規実績（実績明細：E:商品cd J:数量）
+const KYOKYU_SS = "1f9wRxOnwvhH9BaCuPJCQOP78JBzD6aGQdJq6TX7l4YI";   // 供給状況一覧（厚労省データ×自社品。kyokyu_sync.py が平日3回更新）
 
 let inv = null;      // 在庫行
 let prices = null;   // 商品CD → [薬価, 原価]
 let hachu = null;    // 商品CD → {zan:発注残, shinki:新規可能数}
 let shinki = null;   // 商品CD → 今月の新規実績（数量の合計）
 let updText = "";
+let kyokyu = null;   // 供給状況 {cd:{CD|名→行}, nm:{名|包装→行}}。読めなくても検索は今までどおり使える
+let kyokyuAlt = {};  // CD|名 → 同じ規格で通常出荷の自社在庫（文章）
+let kyokyuTop = {};  // 厚労省データの時点・表の更新日時
 
 const kwEl = document.getElementById('kw');
 const statusEl = document.getElementById('status');
@@ -193,6 +206,68 @@ function normCd(v){
   return /^\d+$/.test(s) ? String(Number(s)) : s;
 }
 
+// --- 供給状況受信 ---
+//   列は見出しの名前で探す（列が増えても動くように）
+function kyokyuRows(resp, need){
+  const labels=resp.table.cols.map(c=>String(c.label||"").trim());
+  const at=need.map(n=>labels.findIndex(l=>l.indexOf(n)===0));
+  if(at.some(i=>i<0)) throw new Error('供給状況の見出しが違います: '+labels.join());
+  return resp.table.rows.map(r=>at.map(i=>cellF(r,i).trim()));
+}
+const kKey=(a,b)=>a+'|'+normalize(b).replace(/\s/g,'');
+window.onKyokyu = function(resp){
+  try{
+    const k={cd:{},nm:{}};
+    kyokyuRows(resp,['出荷状況','商品CD','商品名','包装','出荷量','理由','解除・解消の見込み','見込み時期','状況の更新日']).forEach(r=>{
+      const o={status:r[0],volume:r[4],reason:r[5],outlook:r[6],when:r[7],updated:r[8]};
+      // 頭の0が落ちると別の商品と同じCDになる品があるため（例 00290019 と 290019）、必ず商品名も合わせる
+      k.cd[kKey(normCd(r[1]),r[2])]=o;
+      const n=kKey(normalize(r[2]).replace(/\s/g,''),r[3]);
+      k.nm[n]=(n in k.nm && (!k.nm[n]||k.nm[n].status!==o.status)) ? null : o;   // 状況が割れる時は使わない
+    });
+    kyokyu=k; redraw();
+  }catch(e){ console.warn(e); }
+};
+window.onKyokyuAlt = function(resp){
+  try{ kyokyuRows(resp,['商品CD','商品名','代替：自社在庫あり']).forEach(r=>{ if(r[2]) kyokyuAlt[kKey(normCd(r[0]),r[1])]=r[2]; }); }
+  catch(e){ console.warn(e); }
+};
+window.onKyokyuTop = function(resp){
+  try{ resp.table.rows.forEach(r=>{ kyokyuTop[cellF(r,0).trim()]=cellF(r,1).trim(); }); }catch(e){ console.warn(e); }
+};
+function kyokyuOf(p){
+  if(!kyokyu) return null;
+  if(p.code) return kyokyu.cd[kKey(normCd(p.code),p.name)]||null;
+  return kyokyu.nm[kKey(normalize(p.name).replace(/\s/g,''),p.pkg)]||null;     // CDが読めない品は商品名＋包装
+}
+function supLevel(st){ return st==='供給停止'?2 : st==='通常出荷'?0 : st.indexOf('限定出荷')===0?1 : -1; }
+function supBadge(p){
+  const k=kyokyuOf(p), n=k?supLevel(k.status):-1;
+  return n<0?'':'<span class="sup sup'+n+'">'+['通常','限定','停止'][n]+'</span> ';
+}
+function supBox(p){
+  if(!kyokyu) return '';
+  const k=kyokyuOf(p), n=k?supLevel(k.status):-1;
+  if(n<0) return '<div class="supbox"><span class="when">供給状況のデータがない商品です</span></div>';
+  const kind=(k.status.match(/（(.+)）/)||[])[1]||'', L=[];
+  L.push('<span class="sup sup'+n+'">'+['通常出荷','限定出荷','出荷停止'][n]+'</span>'+(kind?' '+esc(kind):''));
+  if(k.reason) L.push('理由：'+esc(k.reason));
+  const v=k.volume.replace(/^出荷量/,''), t=[];
+  if(v) t.push('出荷量：'+esc(v));
+  if(k.outlook||k.when) t.push('見込み：'+esc([k.outlook,k.when].filter(x=>x).join(' ')));
+  if(t.length) L.push(t.join(' ／ '));
+  const alt=n>0&&p.code&&kyokyuAlt[kKey(normCd(p.code),p.name)];
+  if(alt) L.push('同じ規格・通常出荷の自社在庫：'+esc(alt));
+  const asof=kyokyuTop['厚労省データの時点'], made=kyokyuTop['この表の更新日時'], w=[];
+  if(asof) w.push('厚労省 '+esc(asof)+' 時点');
+  if(k.updated) w.push('状況の更新 '+esc(k.updated));
+  if(alt&&made) w.push('自社在庫は '+esc(made)+' 時点');
+  if(w.length) L.push('<span class="when">'+w.join(' ／ ')+'</span>');
+  return '<div class="supbox b'+n+'">'+L.map(x=>'<div>'+x+'</div>').join('')+'</div>';
+}
+// 検索した後に供給状況が届いた時、印だけ付け直す
+function redraw(){ if(shown.length && !ovEl.classList.contains('on')) render(shown); }
+
 function ready(){
   if(inv===null||prices===null||hachu===null||shinki===null)return;
   statusEl.textContent = "準備OK（在庫 "+inv.length+" 行"+(updText?"・"+updText+" 取得":"")+"）";
@@ -211,7 +286,7 @@ function doSearch(){
   for(const row of inv){
     const target = normalize(row.name+' '+row.code+' '+row.pkg);
     if(!kw.every(k=>target.indexOf(k)!==-1))continue;
-    const key=(row.code||('n:'+row.name))+'|'+row.pkg;   // CD空の品目は名前で区別（誤統合防止）
+    const key=row.code+'|'+row.name+'|'+row.pkg;   // 頭の0が落ちて別商品とCDが重なる品があるため、名前でも区別（誤統合防止）
     if(!groups[key]){ groups[key]={code:row.code,name:row.name,pkg:row.pkg,total:0,lots:[]}; order.push(key); }
     groups[key].total += isNaN(row.stock)?0:row.stock;
     groups[key].lots.push({lot:row.lot, stock:isNaN(row.stock)?'—':row.stock, expiry:row.expiry, indate:row.indate, note:row.note});
@@ -268,7 +343,7 @@ function render(list){
       if(s) supplyLine='<div class="supply">'+s+'</div>';
     }
     html+='<button type="button" class="card" data-i="'+i+'"><div class="cardhead"><div>'+
-      '<div class="pname">'+esc(p.name)+'</div>'+
+      '<div class="pname">'+supBadge(p)+esc(p.name)+'</div>'+
       '<div class="pmeta">包装: '+esc(p.pkg)+' ／ 商品CD: '+esc(p.code||'－')+'</div>'+
       '</div><div><div class="total'+(p.total>0?'':' zero')+'">合計 '+p.total+'</div>'+
       '<div class="lotn">ロット '+p.lots.length+'件 ›</div></div></div>'+priceLine+supplyLine+'</button>';
@@ -288,7 +363,7 @@ function openLots(i,el){
   document.getElementById('poptitle').innerHTML='<div class="pname" id="popname">'+esc(p.name)+'</div>'+
     '<div class="pmeta">包装: '+esc(p.pkg)+' ／ 商品CD: '+esc(p.code||'－')+'</div>'+
     '<div class="total'+(p.total>0?'':' zero')+'">合計 '+p.total+'</div>';
-  document.getElementById('popbody').innerHTML=
+  document.getElementById('popbody').innerHTML=supBox(p)+
     '<table><thead><tr><th>ロット</th><th>在庫数</th><th>使用期限</th><th>入庫日</th><th>備考</th></tr></thead><tbody>'+rows+'</tbody></table>';
   popFrom=el;
   ovEl.classList.add('on'); ovEl.firstElementChild.scrollTop=0;
@@ -299,7 +374,7 @@ function openLots(i,el){
 function hideLots(){
   if(!ovEl.classList.contains('on')) return;
   ovEl.classList.remove('on'); document.body.style.overflow='';
-  if(popFrom) popFrom.focus({preventScroll:true});
+  if(popFrom&&popFrom.isConnected) popFrom.focus({preventScroll:true});
 }
 function closeLots(){   // 先に必ず画面から消し、その後で履歴を1つ戻す（戻る処理が効かなくても閉じる）
   if(!ovEl.classList.contains('on')) return;
@@ -324,6 +399,12 @@ kwEl.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); k
   // 発注残は headers=0 で読む（見出し行を自動判定されると1行目が落ちるため）
   load('https://docs.google.com/spreadsheets/d/'+HACHU_SS+'/gviz/tq?gid=0&headers=0&tqx=responseHandler:onHachu');
   load('https://docs.google.com/spreadsheets/d/'+SHINKI_SS+'/gviz/tq?gid=0&headers=0&tqx=responseHandler:onShinki');
+  // 供給状況は補足情報なので、読めなくても画面にはエラーを出さない（印が付かないだけ）
+  const loadK=(q,h)=>{ const s=document.createElement('script'); s.onerror=()=>console.warn('供給状況を読めません');
+    s.src='https://docs.google.com/spreadsheets/d/'+KYOKYU_SS+'/gviz/tq?'+q+'&tqx=responseHandler:'+h; document.body.appendChild(s); };
+  loadK('headers=1&sheet='+encodeURIComponent('対象品すべて')+'&tq='+encodeURIComponent('select A,C,D,E,H,I,J,K,L'),'onKyokyu');
+  loadK('headers=1&sheet='+encodeURIComponent('限定・停止')+'&tq='+encodeURIComponent("select C,D,M where M<>''"),'onKyokyuAlt');
+  loadK('headers=0&range=A2:B3&sheet='+encodeURIComponent('まとめ'),'onKyokyuTop');
 })();
 </script>
 </body>
