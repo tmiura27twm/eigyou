@@ -64,6 +64,14 @@
   td { padding: 6px 4px; border-bottom: 1px solid #f2f2f2; }
   td:last-child { color: #555; font-size: 12px; word-break: break-all; }
   .qty { font-weight: 700; }
+  .sup { display: inline-block; border-radius: 4px; padding: 0 6px; font-size: 11.5px; line-height: 19px; font-weight: 700; white-space: nowrap; vertical-align: 1px; }
+  .sup0 { background: #e6f4ea; color: #137333; }
+  .sup1 { background: #ffe08a; color: #5c3c00; }
+  .sup2 { background: #b71c1c; color: #fff; }
+  .supbox { border: 1px solid #dfe3e1; background: #f7f9f8; border-radius: 8px; padding: 8px 10px; margin-top: 10px; font-size: 12.5px; line-height: 1.6; }
+  .supbox.b1 { border-color: #f0d58a; background: #fff8e1; }
+  .supbox.b2 { border-color: #efb3b3; background: #fdf0f0; }
+  .supbox .when { font-size: 11.5px; color: #6b6b6b; }
   .golink { display: block; width: 100%; margin-top: 14px; padding: 11px; font-size: 14px; font-weight: 700; color: #0F6E56; background: #fff; border: 1px solid #0F6E56; border-radius: 8px; cursor: pointer; }
 </style>
 </head>
@@ -84,6 +92,7 @@
 // ===== データ元 =====
 const KEKKIN_API = "https://script.google.com/macros/s/AKfycbwWpgi_NFcY1CAJL-hDZyorcay8dSgncDph_Uib16MBoLp5t2xD5GCqYnzC3TeLhdNc/exec"; // 欠品リストGAS（kekkin_apps_script.js）
 const ZAIKO_SS   = "1yxdl0YUaEgmYmtUwfptDh1akwH6UCaljScuqbRr-mi8";   // 在庫スプシ（A:CD B:名 C:包装 D:ロット E:在庫 H:入庫 I:期限 J:備考）
+const KYOKYU_SS  = "1f9wRxOnwvhH9BaCuPJCQOP78JBzD6aGQdJq6TX7l4YI";   // 供給状況一覧（kyokyu_sync.py が平日3回更新）
 function gvUrl(ss,q){ return 'https://docs.google.com/spreadsheets/d/'+ss+'/gviz/tq?'+q; }   // ログインを付ける時はここを差し替える
 // GASの buildWebData_ の並び
 const COL = {key:0,tab:1,id:2,date:3,cust:4,cd:5,name:6,unit:7,short:8,arrival:9,note:10,maker:11,stock:12,assign:13,usage:14,avg:15,check:16};
@@ -263,7 +272,7 @@ viewEl.addEventListener('change',e=>{ if(!e.target.classList.contains('note')) r
   if(v===r[COL.note]) return; r[COL.note]=v; queue(r[COL.key],{note:v}); });
 viewEl.addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.classList.contains('note')&&!e.isComposing) e.target.blur(); });
 let kwTimer=0; kwEl.addEventListener('input',()=>{ clearTimeout(kwTimer); kwTimer=setTimeout(()=>{ if(rows){ if(lastView!=='?') filter=0; render(); sessionStorage.setItem('kekkinKw',kwEl.value); } },200); });
-$('reload').addEventListener('click',()=>{ load(); loadZaiko(); });
+$('reload').addEventListener('click',()=>{ load(); loadZaiko(); loadKyokyu(); });
 
 // ===== 移動（スマホの「戻る」に合わせる） =====
 function saveScroll(){ sessionStorage.setItem('kekkinY:'+location.hash,String(window.scrollY)); sessionStorage.setItem('kekkinF',String(filter)); }
@@ -273,15 +282,83 @@ $('back').addEventListener('click',()=>{ if(!viewTab()) return;
 window.addEventListener('popstate',()=>{ if(ovEl.classList.contains('on')){ hideLots(); return; }
   if(!rows) return; const v=viewTab()||(kwEl.value.trim()?'?':''); if(v!==lastView){ filter=0; render(); window.scrollTo(0,Number(sessionStorage.getItem('kekkinY:'+location.hash)||0)); } });
 
+// ===== 供給状況（在庫検索 zaiko.html と同じ判定。直す時は両方そろえる） =====
+let kyokyu=null, kyokyuAlt={}, kyokyuTop={};
+const cellF=(r,i)=>{ const c=r.c[i]; return c?(c.f!=null?c.f:(c.v!=null?String(c.v):'')):''; };
+function kyokyuRows(resp, need){
+  const labels=resp.table.cols.map(c=>String(c.label||"").trim());
+  const at=need.map(n=>labels.findIndex(l=>l.indexOf(n)===0));
+  if(at.some(i=>i<0)) throw new Error('供給状況の見出しが違います: '+labels.join());
+  return resp.table.rows.map(r=>at.map(i=>cellF(r,i).trim()));
+}
+const kKey=(a,b)=>a+'|'+normalize(b).replace(/\s/g,'');
+window.onKyokyu = function(resp){
+  try{
+    const k={cd:{},nm:{},list:[]};
+    kyokyuRows(resp,['出荷状況','商品CD','商品名','包装','出荷量','理由','解除・解消の見込み','見込み時期','状況の更新日']).forEach(r=>{
+      const o={code:r[1],name:r[2],pkg:r[3],status:r[0],volume:r[4],reason:r[5],outlook:r[6],when:r[7],updated:r[8]};
+      // 頭の0が落ちると別の商品と同じCDになる品があるため（例 00290019 と 290019）、必ず商品名も合わせる
+      k.cd[kKey(normCd(r[1]),r[2])]=o; k.list.push(o);
+      const n=kKey(normalize(r[2]).replace(/\s/g,''),r[3]);
+      k.nm[n]=(n in k.nm && (!k.nm[n]||k.nm[n].status!==o.status)) ? null : o;   // 状況が割れる時は使わない
+    });
+    kyokyu=k;
+  }catch(e){ console.warn(e); }
+};
+window.onKyokyuAlt = function(resp){
+  try{ kyokyuRows(resp,['商品CD','商品名','代替：自社在庫あり']).forEach(r=>{ if(r[2]) kyokyuAlt[kKey(normCd(r[0]),r[1])]=r[2]; }); }
+  catch(e){ console.warn(e); }
+};
+window.onKyokyuTop = function(resp){
+  try{ resp.table.rows.forEach(r=>{ kyokyuTop[cellF(r,0).trim()]=cellF(r,1).trim(); }); }catch(e){ console.warn(e); }
+};
+function kyokyuOf(p){
+  if(!kyokyu) return null;
+  if(p.code) return kyokyu.cd[kKey(normCd(p.code),p.name)]||null;
+  return kyokyu.nm[kKey(normalize(p.name).replace(/\s/g,''),p.pkg)]||null;     // CDが読めない品は商品名＋包装
+}
+function supLevel(st){ return st==='供給停止'?2 : st==='通常出荷'?0 : st.indexOf('限定出荷')===0?1 : -1; }
+function supBadge(p){
+  const k=kyokyuOf(p), n=k?supLevel(k.status):-1;
+  return n<0?'':'<span class="sup sup'+n+'">'+['通常','限定','停止'][n]+'</span> ';
+}
+function supBox(p){
+  if(!kyokyu) return '';
+  const k=kyokyuOf(p), n=k?supLevel(k.status):-1;
+  if(n<0) return '<div class="supbox"><span class="when">供給状況のデータがない商品です</span></div>';
+  const kind=(k.status.match(/（(.+)）/)||[])[1]||'', L=[];
+  L.push('<span class="sup sup'+n+'">'+['通常出荷','限定出荷','出荷停止'][n]+'</span>'+(kind?' '+esc(kind):''));
+  if(k.reason) L.push('理由：'+esc(k.reason));
+  const v=k.volume.replace(/^出荷量/,''), t=[];
+  if(v) t.push('出荷量：'+esc(v));
+  if(k.outlook||k.when) t.push('見込み：'+esc([k.outlook,k.when].filter(x=>x).join(' ')));
+  if(t.length) L.push(t.join(' ／ '));
+  const alt=n>0&&p.code&&kyokyuAlt[kKey(normCd(p.code),p.name)];
+  if(alt) L.push('同じ規格・通常出荷の自社在庫：'+esc(alt));
+  const asof=kyokyuTop['厚労省データの時点'], made=kyokyuTop['この表の更新日時'], w=[];
+  if(asof) w.push('厚労省 '+esc(asof)+' 時点');
+  if(k.updated) w.push('状況の更新 '+esc(k.updated));
+  if(alt&&made) w.push('自社在庫は '+esc(made)+' 時点');
+  if(w.length) L.push('<span class="when">'+w.join(' ／ ')+'</span>');
+  return '<div class="supbox b'+n+'">'+L.map(x=>'<div>'+x+'</div>').join('')+'</div>';
+}
+function loadKyokyu(){
+  const go=(q,h)=>{ const s=document.createElement('script'); s.onload=()=>s.remove(); s.onerror=()=>console.warn('供給状況を読めません');
+    s.src=gvUrl(KYOKYU_SS,q+'&tqx=responseHandler:'+h+'&_='+Date.now()); document.body.appendChild(s); };
+  go('headers=1&sheet='+encodeURIComponent('対象品すべて')+'&tq='+encodeURIComponent('select A,C,D,E,H,I,J,K,L'),'onKyokyu');
+  go('headers=1&sheet='+encodeURIComponent('限定・停止')+'&tq='+encodeURIComponent("select C,D,M where M<>''"),'onKyokyuAlt');
+  go('headers=0&range=A2:B3&sheet='+encodeURIComponent('まとめ'),'onKyokyuTop');
+}
+
 // ===== 在庫のポップアップ =====
 let popFrom=null;
 function openLots(r,el){
   if(ovEl.classList.contains('on')) return;
-  const st=stockOf(r);
-  $('poptitle').innerHTML='<div class="pname" id="popname">'+esc(r[COL.name])+'</div><div class="pmeta">包装: '+esc(r[COL.unit])+' ／ 商品CD: '+esc(r[COL.cd])+'</div>'+
+  const st=stockOf(r), sp={code:r[COL.cd],name:r[COL.name],pkg:r[COL.unit]};
+  $('poptitle').innerHTML='<div class="pname" id="popname">'+supBadge(sp)+esc(r[COL.name])+'</div><div class="pmeta">包装: '+esc(r[COL.unit])+' ／ 商品CD: '+esc(r[COL.cd])+'</div>'+
     '<div class="total'+(st>0?'':' zero')+'">'+(st>0?'合計 '+esc(num(st)):'今は在庫がありません')+'</div>';
   const l=lots?lotsOf(r).slice().sort((a,b)=>String(a.expiry).localeCompare(String(b.expiry))):null;
-  $('popbody').innerHTML=(!l?'<div class="empty">在庫の明細を読み込めていません。少し待ってから開き直してください</div>':
+  $('popbody').innerHTML=supBox(sp)+(!l?'<div class="empty">在庫の明細を読み込めていません。少し待ってから開き直してください</div>':
     l.length?'<table><thead><tr><th>ロット</th><th>在庫数</th><th>使用期限</th><th>入庫日</th><th>備考</th></tr></thead><tbody>'+
       l.map(x=>'<tr><td>'+esc(x.lot)+'</td><td class="qty'+(x.stock===0||x.stock==='—'?' zero':'')+'">'+esc(x.stock)+'</td><td>'+esc(x.expiry)+'</td><td>'+esc(x.indate)+'</td><td>'+esc(x.note)+'</td></tr>').join('')+'</tbody></table>':'')+
     '<button type="button" class="golink">在庫検索で他のメーカー・包装も見る</button>';
@@ -301,10 +378,10 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeLots(); });
 // ===== 起動 =====
 if('scrollRestoration' in history) history.scrollRestoration='manual';
 kwEl.value=sessionStorage.getItem('kekkinKw')||''; filter=(viewTab()||kwEl.value.trim())?Number(sessionStorage.getItem('kekkinF')||0):0;
-load(); loadZaiko();
+load(); loadZaiko(); loadKyokyu();
 // しばらくぶりに画面へ戻ってきたら読み直す
-document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&Date.now()-loadedAt>180000){ load(); loadZaiko(); } });
-window.addEventListener('pageshow',e=>{ if(e.persisted&&Date.now()-loadedAt>180000){ load(); loadZaiko(); } });
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&Date.now()-loadedAt>180000){ load(); loadZaiko(); loadKyokyu(); } });
+window.addEventListener('pageshow',e=>{ if(e.persisted&&Date.now()-loadedAt>180000){ load(); loadZaiko(); loadKyokyu(); } });
 </script>
 </body>
 </html>
