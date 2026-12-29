@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>欠品リスト</title>
+<meta name="theme-color" content="#B85708">
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: "Yu Gothic","Meiryo",sans-serif; margin: 0; background: #f5f6f7; color: #1a1a1a; }
+  button { font-family: inherit; }
+  .topbar { background: #B85708; color: #fff; padding: 12px 16px; font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .topbar a, .topbar button { color: #ffe3c9; text-decoration: none; font-size: 14px; font-weight: normal; background: none; border: none; padding: 4px 0; cursor: pointer; white-space: nowrap; }
+  .topbar #back { color: #fff; font-size: 18px; font-weight: 700; text-align: left; white-space: normal; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 10px 14px 60px; }
+  .status { font-size: 13px; color: #555; margin: 8px 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .status button { border: 1px solid #c9cfcc; background: #fff; color: #37474f; border-radius: 8px; padding: 6px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  #kw { width: 100%; padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; }
+  .persons { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+  .person { text-align: left; background: #fff; color: inherit; border: 1px solid #e3e5e4; border-radius: 10px; padding: 14px 12px; cursor: pointer; }
+  .person:active { background: #fff4ea; }
+  .person .n { font-size: 16px; font-weight: 700; }
+  .person .c { font-size: 14px; margin-top: 4px; color: #B85708; font-weight: 700; }
+  .person .d { font-size: 12px; color: #137333; font-weight: 700; margin-left: 6px; }
+  .bar { position: sticky; top: 0; z-index: 5; background: #f5f6f7; padding: 8px 0; display: flex; gap: 6px; flex-wrap: wrap; }
+  .f { background: #fff; color: #37474f; border: 1px solid #c9cfcc; border-radius: 16px; padding: 7px 13px; font-size: 13.5px; cursor: pointer; }
+  .f[aria-pressed=true] { background: #B85708; border-color: #B85708; color: #fff; font-weight: 700; }
+  .hint { font-size: 12px; color: #6b6b6b; margin: 0 0 8px; }
+  .it { background: #fff; border: 1px solid #e3e5e4; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+  .it.on { background: #eef8f1; border-color: #8cc9a0; }
+  .row1 { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .cust { font-size: 15px; font-weight: 700; line-height: 1.4; }
+  .prod { font-size: 13.5px; margin-top: 2px; }
+  .req { flex: none; background: #fff; color: #137333; border: 1.5px solid #137333; border-radius: 8px; padding: 8px 11px; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+  .req[aria-pressed=true] { background: #137333; color: #fff; }
+  .meta { font-size: 12.5px; color: #6b6b6b; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 2px 10px; }
+  .meta b { color: #b71c1c; }
+  .meta .who { color: #B85708; font-weight: 700; }
+  .nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 7px; }
+  .num { background: #f5f6f7; border: 1px solid transparent; border-radius: 6px; padding: 4px 2px; text-align: center; font-size: 14px; font-weight: 700; color: #1a1a1a; }
+  .it.on .num { background: #fff; }
+  .num small { display: block; font-size: 11px; font-weight: 400; color: #6b6b6b; }
+  button.num, .it.on button.num { background: #e9f5f1; border-color: #0F6E56; color: #0F6E56; cursor: pointer; }
+  button.num small { color: #0F6E56; }
+  button.num.zero, .it.on button.num.zero { background: #fff; border-color: #c9cfcc; color: #b00; }
+  .note { width: 100%; margin-top: 7px; border: none; border-bottom: 1px solid #d5d9d7; background: transparent; padding: 6px 0; font-size: 16px; color: #37474f; font-family: inherit; border-radius: 0; }
+  .note:focus { outline: none; border-bottom: 2px solid #B85708; }
+  .empty { text-align: center; color: #6b6b6b; padding: 50px 10px; font-size: 14px; }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #263238; color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 13.5px; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 40; width: max-content; max-width: 92vw; text-align: center; }
+  .toast.on { opacity: 1; }
+  .toast.ng { background: #b71c1c; }
+  .ov { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; align-items: center; justify-content: center; padding: 16px; }
+  .ov.on { display: flex; }
+  .pop { background: #fff; border-radius: 12px; width: 100%; max-width: 600px; max-height: 85vh; overflow-y: auto; padding: 14px 16px 16px; }
+  .pophead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .pname { font-size: 15px; font-weight: 700; line-height: 1.35; }
+  .pmeta { font-size: 12px; color: #6b6b6b; margin-top: 1px; }
+  .total { font-size: 14px; font-weight: 700; color: #0F6E56; }
+  .total.zero, .zero { color: #b00; }
+  .popx { flex: none; border: none; background: #eceff1; color: #37474f; border-radius: 8px; padding: 9px 14px; font-size: 14px; font-weight: 700; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+  th { text-align: left; white-space: nowrap; color: #6b6b6b; font-weight: 500; border-bottom: 1px solid #eee; padding: 6px 4px; }
+  td { padding: 6px 4px; border-bottom: 1px solid #f2f2f2; }
+  td:last-child { color: #555; font-size: 12px; word-break: break-all; }
+  .qty { font-weight: 700; }
+  .golink { display: block; width: 100%; margin-top: 14px; padding: 11px; font-size: 14px; font-weight: 700; color: #0F6E56; background: #fff; border: 1px solid #0F6E56; border-radius: 8px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="topbar"><button type="button" id="back">⚠️ 欠品リスト</button><a href="./index.html">≡ メニュー</a></div>
+<div class="wrap">
+  <input id="kw" type="search" placeholder="全担当から検索（得意先・商品名・商品CD）" aria-label="全担当から検索">
+  <div class="status"><span id="status" aria-live="polite">読み込み中...</span><button type="button" id="reload">更新</button></div>
+  <div id="view"></div>
+</div>
+<div id="toast" class="toast" role="status"></div>
+<div id="ov" class="ov"><div class="pop" role="dialog" aria-modal="true" aria-labelledby="popname">
+  <div class="pophead"><div id="poptitle"></div><button type="button" id="popx" class="popx">閉じる</button></div>
+  <div id="popbody"></div>
+</div></div>
+
+<script>
+// ===== データ元 =====
+const KEKKIN_API = "https://script.google.com/macros/s/AKfycbwWpgi_NFcY1CAJL-hDZyorcay8dSgncDph_Uib16MBoLp5t2xD5GCqYnzC3TeLhdNc/exec"; // 欠品リストGAS（kekkin_apps_script.js）
+const ZAIKO_SS   = "1yxdl0YUaEgmYmtUwfptDh1akwH6UCaljScuqbRr-mi8";   // 在庫スプシ（A:CD B:名 C:包装 D:ロット E:在庫 H:入庫 I:期限 J:備考）
+function gvUrl(ss,q){ return 'https://docs.google.com/spreadsheets/d/'+ss+'/gviz/tq?'+q; }   // ログインを付ける時はここを差し替える
+// GASの buildWebData_ の並び
+const COL = {key:0,tab:1,id:2,date:3,cust:4,cd:5,name:6,unit:7,short:8,arrival:9,note:10,maker:11,stock:12,assign:13,usage:14,avg:15,check:16};
+
+const $=id=>document.getElementById(id);
+const viewEl=$('view'), statusEl=$('status'), kwEl=$('kw'), ovEl=$('ov');
+let persons=[], rows=null, byKey={}, updated='', busy=false, loadedAt=0, loading=false;
+let lots=null;          // 在庫 {cd:{CD:{名:[ロット]}}, nm:{名|包装:[ロット]}}
+let filter=0;           // 0すべて 1在庫あり 2依頼済み
+let shownRows=[];
+
+function normalize(s){ return String(s==null?'':s).normalize('NFKC').toLowerCase(); }
+function nospace(s){ return normalize(s).replace(/\s/g,''); }
+function normCd(v){ const s=String(v==null?'':v).trim(); return /^\d+$/.test(s)?String(Number(s)):s; }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function num(v){ if(v===''||v==null) return '-'; const n=Number(v); return isFinite(n)?String(Math.round(n*100)/100):String(v); }
+function md(s){ const m=String(s).match(/^(\d{4})\/(\d+)\/(\d+)/); if(!m) return s;
+  return (Number(m[1])===new Date().getFullYear()?'':m[1].slice(2)+'/')+Number(m[2])+'/'+Number(m[3]); }
+
+// ===== 在庫（在庫検索と同じスプレッドシート） =====
+window.onZaiko=function(resp){
+  try{
+    const f=(r,i)=>{ const c=r.c[i]; return c?(c.f!=null?c.f:(c.v!=null?String(c.v):'')):''; };
+    const L={cd:{},nm:{}};
+    resp.table.rows.forEach(r=>{
+      const name=f(r,1).trim(); if(!name||name==='商品名') return;
+      const cd=normCd(f(r,0)), n=nospace(name), c=r.c[4], q=c&&c.v!=null?Number(c.v):NaN;
+      const o={lot:f(r,3)||'(ロット無)',stock:isNaN(q)?'—':q,indate:f(r,7),expiry:f(r,8),note:f(r,9)};
+      if(cd){ const g=L.cd[cd]=L.cd[cd]||{}; (g[n]=g[n]||[]).push(o); }
+      else{ const k=n+'|'+nospace(f(r,2)); (L.nm[k]=L.nm[k]||[]).push(o); }     // CDが読めない品は名前＋包装
+    });
+    lots=L; refresh();
+  }catch(e){ console.warn(e); }
+};
+// 頭の0が落ちて別の商品とCDが重なる品があるので、商品名も合わせて引く
+function lotsOf(r){
+  const g=lots.cd[normCd(r[COL.cd])], n=nospace(r[COL.name]);
+  if(g&&g[n]) return g[n];
+  return lots.nm[n+'|'+nospace(r[COL.unit])]||[];
+}
+function stockOf(r){
+  if(!lots) return r[COL.stock]===''?0:Number(r[COL.stock])||0;
+  return lotsOf(r).reduce((a,l)=>a+(l.stock==='—'?0:l.stock),0);
+}
+function loadZaiko(){ const s=document.createElement('script'); s.onerror=()=>console.warn('在庫を読めません');
+  s.src=gvUrl(ZAIKO_SS,'tqx=responseHandler:onZaiko&_='+Date.now()); document.body.appendChild(s); s.onload=()=>s.remove(); }
+
+// ===== 欠品データの読み込み =====
+let busyTimer=0;
+async function load(){
+  if(loading) return; loading=true; showStatus();
+  try{
+    const res=await fetch(KEKKIN_API+'?api=data&_='+Date.now());
+    const d=await res.json();
+    if(d.status!=='ok') throw new Error(d.message||'読み込みエラー');
+    persons=d.persons; updated=d.updated; busy=!!d.busy; loadedAt=Date.now();
+    rows=d.rows; byKey={};
+    rows.forEach(r=>{ byKey[r[COL.key]]=r; r.base={check:!!r[COL.check],note:r[COL.note]}; });
+    [sending,pend].forEach(m=>{ if(m) m.forEach((o,k)=>{ if(byKey[k]) put(byKey[k],o); }); });   // 保存中の分は消さずに重ねる
+    loading=false; refresh();
+    clearTimeout(busyTimer);
+    if(busy) busyTimer=setTimeout(()=>{ load(); },30000);      // 更新中は直前の控えなので、少し後に読み直す
+  }catch(e){
+    loading=false; console.warn(e);
+    if(rows){ showStatus(); toast('読み直せませんでした。前の内容を表示しています',1); }
+    else { statusEl.textContent='読み込めませんでした'; viewEl.innerHTML='<div class="empty">データを読み込めませんでした。<br>「更新」を押してやり直してください。</div>'; }
+  }
+}
+function put(r,o){ if('check' in o) r[COL.check]=o.check?1:0; if('note' in o) r[COL.note]=o.note; }
+
+function showStatus(){
+  const n=pend.size+(sending?sending.size:0);
+  if(n){ statusEl.textContent='保存中… '+n+'件'; return; }
+  if(loading){ statusEl.textContent=rows?'読み直し中...':'読み込み中...'; return; }
+  if(!rows) return;
+  statusEl.textContent=(updated?updated.slice(0,11).replace(/^0/,'').replace('/0','/')+' 更新':'')+'・全'+rows.length+'件'+(busy?'（いま更新中）':'');
+}
+
+// ===== 書き込み（まとめて順番に送る。更新中はGAS側が空くまで待つ） =====
+let pend=new Map(), sending=null, sendTimer=0;
+function queue(key,o){
+  pend.set(key,Object.assign({},pend.get(key),o)); showStatus();
+  clearTimeout(sendTimer); sendTimer=setTimeout(flush,300);
+}
+function bodyOf(m){ return JSON.stringify({web:true,ops:[...m].map(([k,o])=>Object.assign({key:k},o))}); }
+async function flush(){
+  if(sending||!pend.size) return;
+  sending=new Map([...pend].slice(0,100)); sending.forEach((o,k)=>pend.delete(k));
+  let d=null, err='';
+  for(let n=0;n<4&&!d;n++){
+    if(n) await new Promise(r=>setTimeout(r,[0,2000,6000,15000][n]));
+    try{ const res=await fetch(KEKKIN_API,{method:'POST',body:bodyOf(sending)});
+      const j=await res.json(); if(j.status!=='ok'||!Array.isArray(j.missing)) throw new Error(j.message||'保存エラー'); d=j;
+    }catch(e){ err=String(e&&e.message||e); console.warn('保存やり直し',err); }
+  }
+  const done=sending; sending=null;
+  if(d){
+    done.forEach((o,k)=>{ if(byKey[k]) Object.assign(byKey[k].base,o); });
+    const last=[...done.values()].pop();
+    if(d.missing.length){ toast(d.missing.length+'件は、更新で欠品リストから無くなっていました',1); load(); }
+    else toast('check' in last?(last.check?'発伝依頼しました':'発伝依頼を取り消しました'):'備考を保存しました');
+  }else{
+    done.forEach((o,k)=>{ const r=byKey[k]; if(!r) return; const later=pend.get(k)||{};
+      if('check' in o&&!('check' in later)) r[COL.check]=r.base.check?1:0;
+      if('note' in o&&!('note' in later)) r[COL.note]=r.base.note; });
+    refresh(true); toast('保存できませんでした。もう一度お願いします',1);
+  }
+  showStatus(); flush();
+}
+// 送る前に画面を閉じられても、残りを送ってから閉じる
+window.addEventListener('pagehide',()=>{ saveScroll(); if(pend.size&&navigator.sendBeacon&&navigator.sendBeacon(KEKKIN_API,bodyOf(pend))) pend.clear(); });
+
+// ===== 画面 =====
+function personName(t){ const p=persons.find(x=>x[0]===t); return p?p[1]:t; }
+function viewTab(){ const m=location.hash.match(/^#p=(\w+)/); return m?m[1]:''; }
+let lastView=null;
+function refresh(force){
+  if(!rows) return; showStatus();
+  if(!force&&document.activeElement&&document.activeElement.classList.contains('note')) return;   // 備考の入力中は書き直さない
+  render();
+}
+function render(){
+  const tab=viewTab(), kw=kwEl.value.trim();
+  $('back').textContent=tab?'‹ '+personName(tab):'⚠️ 欠品リスト';
+  kwEl.style.display=tab?'none':'';
+  if(tab) renderList(rows.filter(r=>r[COL.tab]===tab),false);
+  else if(kw){ const ks=normalize(kw).split(/\s+/).filter(x=>x);
+    renderList(rows.filter(r=>{ const t=r.t||(r.t=normalize(r[COL.cust]+' '+r[COL.name]+' '+r[COL.cd]+' '+r[COL.unit]+' '+r[COL.maker])); return ks.every(k=>t.indexOf(k)>=0); }),true); }
+  else renderPersons();
+  const v=tab||(kw?'?':'');
+  if(lastView===null){ const y=Number(sessionStorage.getItem('kekkinY:'+location.hash)||0); if(y) window.scrollTo(0,y); }
+  lastView=v;
+}
+function renderPersons(){
+  shownRows=[];
+  viewEl.innerHTML='<div class="persons">'+persons.map(p=>{
+    const m=rows.filter(r=>r[COL.tab]===p[0]), d=m.filter(r=>r[COL.check]).length;
+    return '<button type="button" class="person" data-tab="'+esc(p[0])+'"><div class="n">'+esc(p[1])+'</div><div class="c">'+m.length+'件'+(d?'<span class="d">依頼 '+d+'件</span>':'')+'</div></button>';
+  }).join('')+'</div>';
+}
+const LIMIT=200;
+function renderList(all,who){
+  const inStock=all.filter(r=>stockOf(r)>0), req=all.filter(r=>r[COL.check]);
+  const list=[all,inStock,req][filter]; shownRows=list.slice(0,LIMIT);
+  viewEl.innerHTML='<div class="bar">'+[['すべて',all],['在庫あり',inStock],['依頼済み',req]].map((x,i)=>
+      '<button type="button" class="f" data-f="'+i+'" aria-pressed="'+(filter===i)+'">'+x[0]+' '+x[1].length+'</button>').join('')+'</div>'+
+    '<p class="hint">備考は、発伝依頼した商品だけ残ります（ほかは次の更新で元に戻ります）</p>'+
+    (shownRows.map((r,i)=>item(r,i,who)).join('')||'<div class="empty">該当する欠品はありません</div>')+
+    (list.length>LIMIT?'<div class="empty">ほかに '+(list.length-LIMIT)+' 件あります。言葉を足して絞り込んでください</div>':'');
+}
+function item(r,i,who){
+  const on=!!r[COL.check], st=stockOf(r);
+  return '<div class="it'+(on?' on':'')+'" data-i="'+i+'"><div class="row1"><div><div class="cust">'+esc(r[COL.cust])+'</div>'+
+    '<div class="prod">'+esc(r[COL.name])+'（'+esc(r[COL.unit])+'）</div></div>'+
+    '<button type="button" class="req" aria-pressed="'+on+'">'+(on?'依頼済み':'発伝依頼')+'</button></div>'+
+    '<div class="meta">'+(who?'<span class="who">'+esc(personName(r[COL.tab]))+'</span>':'')+'<b>欠品 '+esc(num(r[COL.short]))+'</b><span>'+esc(md(r[COL.date]))+' 入力</span>'+
+      (r[COL.arrival]?'<span>入荷予定 '+esc(md(r[COL.arrival]))+'</span>':'')+(r[COL.maker]?'<span>'+esc(r[COL.maker])+'</span>':'')+'</div>'+
+    '<div class="nums"><button type="button" class="num stk'+(st>0?'':' zero')+'"><small>在庫 ›</small>'+esc(num(st))+'</button>'+
+      [['割当',COL.assign],['使用数',COL.usage],['月平均',COL.avg]].map(x=>'<div class="num"><small>'+x[0]+'</small>'+esc(num(r[x[1]]))+'</div>').join('')+'</div>'+
+    '<input class="note" type="text" maxlength="300" placeholder="備考…" aria-label="備考" value="'+esc(r[COL.note])+'"></div>';
+}
+let toastTimer=0;
+function toast(t,ng){ const e=$('toast'); e.textContent=t; e.className='toast on'+(ng?' ng':''); clearTimeout(toastTimer); toastTimer=setTimeout(()=>{ e.className='toast'; },ng?5000:2200); }
+
+viewEl.addEventListener('click',e=>{
+  const p=e.target.closest('.person'); if(p){ go('#p='+p.dataset.tab); return; }
+  const f=e.target.closest('.f'); if(f){ filter=Number(f.dataset.f); render(); return; }
+  const it=e.target.closest('.it'); if(!it) return; const r=shownRows[Number(it.dataset.i)];
+  const b=e.target.closest('.req');
+  if(b){ const on=!r[COL.check]; r[COL.check]=on?1:0; it.classList.toggle('on',on); b.setAttribute('aria-pressed',on); b.textContent=on?'依頼済み':'発伝依頼';
+    const o={check:on}; if(on&&r[COL.note]) o.note=r[COL.note];     // 依頼と同時に、画面に見えている備考も残す
+    queue(r[COL.key],o); return; }
+  if(e.target.closest('.stk')) openLots(r,e.target.closest('.stk'));
+});
+viewEl.addEventListener('change',e=>{ if(!e.target.classList.contains('note')) return;
+  const r=shownRows[Number(e.target.closest('.it').dataset.i)], v=e.target.value.trim();
+  if(v===r[COL.note]) return; r[COL.note]=v; queue(r[COL.key],{note:v}); });
+viewEl.addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.classList.contains('note')&&!e.isComposing) e.target.blur(); });
+let kwTimer=0; kwEl.addEventListener('input',()=>{ clearTimeout(kwTimer); kwTimer=setTimeout(()=>{ if(rows){ if(lastView!=='?') filter=0; render(); sessionStorage.setItem('kekkinKw',kwEl.value); } },200); });
+$('reload').addEventListener('click',()=>{ load(); loadZaiko(); });
+
+// ===== 移動（スマホの「戻る」に合わせる） =====
+function saveScroll(){ sessionStorage.setItem('kekkinY:'+location.hash,String(window.scrollY)); sessionStorage.setItem('kekkinF',String(filter)); }
+function go(h){ saveScroll(); filter=0; history.pushState({v:1},'',h); render(); window.scrollTo(0,0); }
+$('back').addEventListener('click',()=>{ if(!viewTab()) return;
+  if(history.state&&history.state.v) history.back(); else { history.replaceState(null,'',location.pathname+location.search); filter=0; render(); window.scrollTo(0,0); } });
+window.addEventListener('popstate',()=>{ if(ovEl.classList.contains('on')){ hideLots(); return; }
+  if(!rows) return; const v=viewTab()||(kwEl.value.trim()?'?':''); if(v!==lastView){ filter=0; render(); window.scrollTo(0,Number(sessionStorage.getItem('kekkinY:'+location.hash)||0)); } });
+
+// ===== 在庫のポップアップ =====
+let popFrom=null;
+function openLots(r,el){
+  if(ovEl.classList.contains('on')) return;
+  const st=stockOf(r);
+  $('poptitle').innerHTML='<div class="pname" id="popname">'+esc(r[COL.name])+'</div><div class="pmeta">包装: '+esc(r[COL.unit])+' ／ 商品CD: '+esc(r[COL.cd])+'</div>'+
+    '<div class="total'+(st>0?'':' zero')+'">'+(st>0?'合計 '+esc(num(st)):'今は在庫がありません')+'</div>';
+  const l=lots?lotsOf(r).slice().sort((a,b)=>String(a.expiry).localeCompare(String(b.expiry))):null;
+  $('popbody').innerHTML=(!l?'<div class="empty">在庫の明細を読み込めていません。少し待ってから開き直してください</div>':
+    l.length?'<table><thead><tr><th>ロット</th><th>在庫数</th><th>使用期限</th><th>入庫日</th><th>備考</th></tr></thead><tbody>'+
+      l.map(x=>'<tr><td>'+esc(x.lot)+'</td><td class="qty'+(x.stock===0||x.stock==='—'?' zero':'')+'">'+esc(x.stock)+'</td><td>'+esc(x.expiry)+'</td><td>'+esc(x.indate)+'</td><td>'+esc(x.note)+'</td></tr>').join('')+'</tbody></table>':'')+
+    '<button type="button" class="golink">在庫検索で他のメーカー・包装も見る</button>';
+  // 「｢ﾄｰﾜ｣」などの屋号を外した名前で探すと、同じ成分・規格の他社品も出る
+  $('popbody').querySelector('.golink').onclick=()=>{ hideLots(); saveScroll();
+    location.replace('./zaiko.html?from=kekkin&q='+encodeURIComponent(r[COL.name].replace(/[｢「][^｣」]*[｣」]?/g,' ').trim())); };
+  popFrom=el; ovEl.classList.add('on'); ovEl.firstElementChild.scrollTop=0; document.body.style.overflow='hidden';
+  history.pushState({pop:1},''); $('popx').focus();
+}
+function hideLots(){ if(!ovEl.classList.contains('on')) return; ovEl.classList.remove('on'); document.body.style.overflow='';
+  if(popFrom&&popFrom.isConnected) popFrom.focus({preventScroll:true}); }
+function closeLots(){ if(!ovEl.classList.contains('on')) return; hideLots(); if(history.state&&history.state.pop) history.back(); }
+$('popx').addEventListener('click',closeLots);
+ovEl.addEventListener('click',e=>{ if(e.target===ovEl) closeLots(); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeLots(); });
+
+// ===== 起動 =====
+if('scrollRestoration' in history) history.scrollRestoration='manual';
+kwEl.value=sessionStorage.getItem('kekkinKw')||''; filter=(viewTab()||kwEl.value.trim())?Number(sessionStorage.getItem('kekkinF')||0):0;
+load(); loadZaiko();
+// しばらくぶりに画面へ戻ってきたら読み直す
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&Date.now()-loadedAt>180000){ load(); loadZaiko(); } });
+window.addEventListener('pageshow',e=>{ if(e.persisted&&Date.now()-loadedAt>180000){ load(); loadZaiko(); } });
+</script>
+</body>
+</html>
