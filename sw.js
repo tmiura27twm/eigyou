@@ -1,8 +1,8 @@
 // 営業ツール ラッパー Service Worker（インストール要件用・最小）
-const CACHE = 'eigyo-v7';
+const CACHE = 'eigyo-v8';
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './tanto.html', './zaiko.html', './shinki.html', './kekkin.html', './manifest.json']).catch(() => {})));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './tanto.html', './zaiko.html', './shinki.html', './kekkin.html', './kikaku.html', './manifest.json']).catch(() => {})));
 });
 self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', e => {

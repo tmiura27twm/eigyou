@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>企画進捗</title>
+<meta name="theme-color" content="#AD1457">
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: "Yu Gothic","Meiryo",sans-serif; margin: 0; background: #f5f6f7; color: #1a1a1a; }
+  button { font-family: inherit; }
+  .topbar { background: #AD1457; color: #fff; padding: 12px 16px; font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; }
+  .topbar a { color: #fce4ec; text-decoration: none; font-size: 14px; font-weight: normal; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 12px 16px 40px; }
+  .tabs, .view { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tabs button { padding: 10px 16px; font-size: 15px; font-weight: 700; border: 1px solid #AD1457; background: #fff; color: #AD1457; border-radius: 20px; cursor: pointer; }
+  .tabs button.on { background: #AD1457; color: #fff; }
+  .tabs small { font-weight: normal; font-size: 12px; margin-left: 4px; }
+  .box { background: #fff; border: 1px solid #e3e5e4; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+  .line { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; color: #666; }
+  .big { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .big .kin { font-size: 27px; font-weight: 700; }
+  .big .kin small { font-size: 15px; }
+  .big .pct { font-size: 27px; font-weight: 700; color: #AD1457; }
+  .plan { font-size: 13.5px; color: #555; }
+  .gauge { position: relative; height: 16px; background: #f3e3ea; border-radius: 8px; margin: 12px 0 24px; }
+  .gauge i { display: block; height: 16px; background: #AD1457; border-radius: 8px; }
+  .gauge b { position: absolute; top: -3px; width: 2px; height: 22px; background: #37474f; }
+  .gauge span { position: absolute; top: 20px; font-size: 11.5px; color: #555; transform: translateX(-50%); white-space: nowrap; }
+  .steps { display: grid; gap: 6px; }
+  .step { display: grid; grid-template-columns: 62px 1fr auto; gap: 8px; align-items: center; padding: 9px 12px; border-radius: 8px; background: #f5f6f7; font-size: 14px; }
+  .step .p { font-weight: 700; font-size: 16px; }
+  .step .y { color: #555; font-size: 13px; }
+  .step .r { text-align: right; font-weight: 700; color: #b71c1c; }
+  .step.ok { background: #e8f5e9; }
+  .step.ok .r { color: #1b5e20; }
+  .note { font-size: 12.5px; color: #666; margin-top: 10px; line-height: 1.6; }
+  .warn { font-size: 13px; color: #b71c1c; margin-top: 8px; line-height: 1.6; }
+  .view button { padding: 8px 13px; font-size: 14px; border: 1px solid #ccc; background: #fff; color: #444; border-radius: 16px; cursor: pointer; }
+  .view button.on { background: #37474f; color: #fff; border-color: #37474f; }
+  .view > div { display: flex; gap: 6px; }
+  .view > div:last-child { margin-left: auto; }
+  .list { background: #fff; border: 1px solid #e3e5e4; border-radius: 10px; overflow: hidden; }
+  .rk { display: grid; grid-template-columns: 24px minmax(0,1fr) auto; gap: 8px; align-items: center; width: 100%; padding: 11px 12px; border: 0; border-bottom: 1px solid #f0f0f0; background: #fff; text-align: left; color: inherit; cursor: pointer; }
+  .rk:last-child { border-bottom: 0; }
+  .rk .no { font-size: 13px; color: #888; text-align: center; font-weight: 700; }
+  .rk .nm { display: block; font-size: 15px; font-weight: 700; }
+  .rk .bar { display: block; height: 5px; background: #f3e3ea; border-radius: 3px; margin-top: 5px; }
+  .rk .bar i { display: block; height: 5px; background: #AD1457; border-radius: 3px; }
+  .rk .sub { display: block; font-size: 12px; color: #666; margin-top: 3px; }
+  .rk .num { text-align: right; font-size: 12px; color: #666; white-space: nowrap; }
+  .rk .num b { display: block; font-size: 16px; color: #1a1a1a; }
+  .rk.total { background: #fce4ec; cursor: default; }
+  .back { display: inline-block; font-size: 14px; color: #AD1457; font-weight: 700; padding: 8px 0; margin-bottom: 4px; border: 0; background: none; cursor: pointer; }
+  .h2 { font-size: 16px; font-weight: 700; margin: 0 0 8px; }
+  .prods { font-size: 13.5px; }
+  .prods summary { cursor: pointer; font-weight: 700; font-size: 14px; }
+  .prods div { padding: 5px 0; border-bottom: 1px solid #f3f3f3; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="topbar"><span>🎯 企画進捗</span><a href="./index.html">≡ メニュー</a></div>
+<div class="wrap">
+  <div class="note" id="st" aria-live="polite">読み込み中...</div>
+  <div class="tabs" id="tabs"></div>
+  <div id="main"></div>
+</div>
+<script>
+// ===== データ元：新規実績スプシの「企画進捗」タブ（kikaku_sync.py が30分ごとに上書き） =====
+//   企画行: 企画,番号,企画名,開始,終了,計画値,報奨ライン(85/100/120),品数,仕切書の無い商品
+//   明細行: 明細,番号,取引日,担当,得意先cd,得意先名,商品cd,商品名,包装,数量,仕切単価,売上
+//   商品行: 商品,番号,,,,,商品cd,商品名,包装      見出し行の13列目＝更新時刻
+const SS = "1L9qqgGM66k6swXa3TPWJi-Aq4gqAdHD4xwF9B4h1tz4";
+// 営業ツールにログインを付けるときは、ここを中継に差し替える（shinki.html と同じ）
+function gvUrl(ss, q){ return 'https://docs.google.com/spreadsheets/d/'+ss+'/gviz/tq?'+q; }
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num = v => Number(String(v).replace(/[,\s]/g,"")) || 0;
+const yen = n => Math.round(n).toLocaleString('ja-JP');
+const pct = (a,b) => (Math.floor(a/b*1000+1e-9)/10).toFixed(1)+'%';      // 切り捨て（届く前に100.0%と出さない）
+const md = s => { const p=s.split('/'); return (+p[1])+'/'+(+p[2]); };
+const DAY = 86400000;
+const toD = s => { const p=s.split('/').map(Number); return new Date(p[0],p[1]-1,p[2]); };
+const fmt = d => d.getFullYear()+'/'+('0'+(d.getMonth()+1)).slice(-2)+'/'+('0'+d.getDate()).slice(-2);
+let KK = [], cur = 0, axis = 'tan', unit = 'kin', drill = null, upd = '', stale = false;
+const AX = { tan:['担当別',r=>r.tan,r=>r.tan], prod:['商品別',r=>r.name,r=>r.name], cust:['得意先別',r=>r.tk,r=>r.cust] };
+
+window.onKikaku = function(resp){
+  try{
+    if(resp.status==='error'){ $('st').textContent='データを読めません。更新がまだ始まっていないか、通信の問題です。'; return; }
+    const T = resp.table.rows.map(r=>r.c.map(c=>c?(c.v!=null?String(c.v):''):''));
+    const labels = resp.table.cols.map(c=>c.label||'').concat(...T.slice(0,1));
+    const u = labels.join(' ').match(/更新 (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/);
+    if(u){
+      const t=new Date(+u[1],u[2]-1,+u[3],+u[4],+u[5]), now=new Date(), h=now.getHours()+now.getMinutes()/60;
+      upd = (fmt(t)===fmt(now)?'':md(fmt(t))+' ')+u[4]+':'+u[5]+' 更新';
+      stale = h>=8.5 && h<20 && now-t>90*60000;
+    }
+    const m = {};
+    T.forEach(r=>{
+      if(r[0]==='企画'){ m[r[1]]={name:r[2],from:r[3],to:r[4],plan:num(r[5]),lines:r[6].split('/').map(Number),n:num(r[7]),miss:r[8]||'',rows:[],prods:[]}; }
+      else if(r[0]==='明細' && m[r[1]]) m[r[1]].rows.push({d:r[2],tan:r[3],tk:r[4],cust:r[5]||r[4],cd:r[6],name:r[7],pkg:r[8],q:num(r[9]),kin:num(r[9])*num(r[10])});
+      else if(r[0]==='商品' && m[r[1]]) m[r[1]].prods.push([r[7],r[8]]);
+    });
+    const today = fmt(new Date()), rank = k => k.to<today?2:(k.from>today?1:0);        // 開催中 → これから → 終了
+    KK = Object.values(m).sort((a,b)=>rank(a)-rank(b) || (rank(a)===2 ? b.to.localeCompare(a.to) : a.from.localeCompare(b.from)));
+    $('st').textContent = KK.length ? '' : '登録されている企画がありません。スプレッドシートの「企画登録」に書くと、30分以内にここへ出ます。';
+    $('st').hidden = !!KK.length;
+    draw();
+  }catch(e){ $('st').hidden=false; $('st').textContent='データの読み取りに失敗しました: '+e; }
+};
+
+function group(rows, ax){
+  const g = {};
+  rows.forEach(r=>{ const k=AX[ax][1](r), o=g[k]||(g[k]={k,nm:AX[ax][2](r),kin:0,q:0,c:new Set(),p:new Set()}); o.kin+=r.kin; o.q+=r.q; o.c.add(r.tk); o.p.add(r.name); });
+  return Object.values(g).sort((a,b)=>b[unit]-a[unit]);
+}
+function listHtml(rows, ax, tap){
+  const L = group(rows, ax), max = Math.max(1,...L.map(o=>o[unit])), all = rows.reduce((s,r)=>[s[0]+r.kin,s[1]+r.q],[0,0]);
+  if(!L.length) return '<div class="box note">まだ売上がありません。</div>';
+  const val = (k,q) => unit==='kin' ? '<b>'+yen(k)+'円</b>'+yen(q)+'個' : '<b>'+yen(q)+'個</b>'+yen(k)+'円';
+  const tag = tap?'button':'div';
+  return '<div class="list">'+L.map((o,i)=>'<'+tag+' class="rk" '+(tap?'data-k="'+esc(o.k)+'"':'style="cursor:default"')+'><span class="no">'+(i+1)+'</span><span><span class="nm">'+esc(o.nm)+'</span>'+
+    '<span class="bar"><i style="width:'+Math.max(0,o[unit]/max*100).toFixed(1)+'%"></i></span>'+
+    '<span class="sub">'+(ax==='cust'?o.p.size+'品':o.c.size+'軒')+(all[0]>0?'　全体の'+(o.kin/all[0]*100).toFixed(1)+'%':'')+'</span></span><span class="num">'+val(o.kin,o.q)+'</span></'+tag+'>').join('')+
+    '<div class="rk total"><span class="no"></span><span class="nm">合計</span><span class="num">'+val(all[0],all[1])+'</span></div></div>';
+}
+
+function draw(){
+  if(!KK.length){ $('tabs').innerHTML=''; $('main').innerHTML=''; return; }
+  const K = KK[cur], now = fmt(new Date()), kin = K.rows.reduce((s,r)=>s+r.kin,0), q = K.rows.reduce((s,r)=>s+r.q,0);
+  $('tabs').innerHTML = KK.map((k,i)=>'<button data-i="'+i+'" class="'+(i===cur?'on':'')+'" aria-pressed="'+(i===cur)+'">'+esc(k.name)+(k.to<now?'<small>終了</small>':k.from>now?'<small>'+md(k.from)+'から</small>':'')+'</button>').join('');
+  const left = Math.round((toD(K.to)-toD(now))/DAY)+1;
+  const when = K.to<now ? '終了しました' : K.from>now ? md(K.from)+'から開始' : '今日を含めて残り'+left+'日';
+  // 各段階に届いた日（日ごとに足していって最初に超え、その後も下回っていない日）
+  const by = {}; K.rows.forEach(r=>by[r.d]=(by[r.d]||0)+r.kin);
+  const reach = y => { let t=0, d=null; Object.keys(by).sort().forEach(k=>{ t+=by[k]; if(t>=y){ d=d||k; } else d=null; }); return d; };
+  const top = Math.max(...K.lines, 100), scale = Math.max(top*1.05, kin/K.plan*100);
+  const steps = K.lines.map(p=>{ const y=Math.ceil(K.plan*p/100-1e-6), ok=kin>=y, d=ok?reach(y):null;
+    return '<div class="step'+(ok?' ok':'')+'"><span class="p">'+p+'%</span><span class="y">'+yen(y)+'円</span><span class="r">'+(ok?'✓ 達成'+(d&&d<=now?'（'+md(d)+'）':''):'あと '+yen(y-kin)+'円')+'</span></div>'; }).join('');
+  const last = Math.ceil(K.plan*Math.max(...K.lines)/100-1e-6);
+  const fut = K.rows.filter(r=>r.d>now).reduce((s,r)=>s+r.kin,0);
+  let h = '<div class="box"><div class="line"><span>'+md(K.from)+'〜'+md(K.to)+'　'+when+'</span><span>'+esc(upd)+'</span></div>'+
+    '<div class="big"><span class="kin">'+yen(kin)+'<small>円</small></span><span class="pct">'+pct(kin,K.plan)+'</span></div>'+
+    '<div class="plan">計画 '+yen(K.plan)+'円　／　'+yen(q)+'個　／　'+new Set(K.rows.map(r=>r.tk)).size+'軒</div>'+
+    '<div class="gauge"><i style="width:'+Math.min(100,Math.max(0,kin/K.plan*100/scale*100)).toFixed(1)+'%"></i>'+K.lines.map(p=>'<b style="left:'+(p/scale*100).toFixed(1)+'%"></b><span style="left:'+(p/scale*100).toFixed(1)+'%">'+p+'%</span>').join('')+'</div>'+
+    '<div class="steps">'+steps+'</div>'+
+    (kin>=last?'<div class="note">いちばん上の段階まで届いています（余裕 '+yen(kin-last)+'円）。返品が入ると減ります。</div>':'')+
+    (fut?'<div class="note">このうち '+yen(fut)+'円は、日付が明日以降の伝票です。</div>':'')+
+    (K.miss?'<div class="warn">仕切書がまだ無く、金額に入っていない商品：'+esc(K.miss)+'</div>':'')+
+    (stale?'<div class="warn">更新が止まっているかもしれません（'+esc(upd)+'が最後）。</div>':'')+'</div>';
+  const units = '</div><div><button data-u="kin" class="'+(unit==='kin'?'on':'')+'">仕切価格</button><button data-u="q" class="'+(unit==='q'?'on':'')+'">数量</button></div>';
+  if(drill){
+    const rows = K.rows.filter(r=>AX[drill.ax][1](r)===drill.k), subs = {tan:['cust','prod'],prod:['tan','cust'],cust:['prod']}[drill.ax];
+    if(!subs.includes(drill.sub)) drill.sub = subs[0];
+    h += '<button class="back" id="back">← '+AX[drill.ax][0]+'に戻る</button><div class="h2">'+esc(drill.nm)+'</div>'+
+      '<div class="view"><div>'+subs.map(s=>'<button data-s="'+s+'" class="'+(s===drill.sub?'on':'')+'">'+AX[s][0]+'</button>').join('')+units+'</div>'+listHtml(rows, drill.sub, false);
+  } else {
+    h += '<div class="view"><div>'+Object.keys(AX).map(a=>'<button data-a="'+a+'" class="'+(a===axis?'on':'')+'">'+AX[a][0]+'</button>').join('')+units+'</div>'+listHtml(K.rows, axis, true)+
+      '<div class="note">行を押すと内訳が出ます。</div>';
+    const pg = {}; K.prods.forEach(p=>(pg[p[0]]=pg[p[0]]||[]).push(p[1]));
+    h += '<details class="box prods" style="margin-top:12px"><summary>対象商品（'+Object.keys(pg).length+'品）</summary>'+Object.keys(pg).map(n=>'<div>'+esc(n)+'<br><span class="note">'+esc(pg[n].join('、'))+'</span></div>').join('')+'</details>'+
+      '<div class="note">対象商品の売上を全部数えています（返品は差し引き、見本は除く）。金額は 数量×仕切書の単価 です。</div>';
+  }
+  $('main').innerHTML = h;
+}
+document.addEventListener('click', e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  const D = b.dataset;
+  if(D.i!=null){ cur=+D.i; drill=null; }
+  else if(D.a) axis=D.a;
+  else if(D.u) unit=D.u;
+  else if(D.s) drill.sub=D.s;
+  else if(D.k!=null){ drill={ax:axis,k:D.k,nm:b.querySelector('.nm').textContent}; }
+  else if(b.id==='back') drill=null;
+  else return;
+  draw();
+});
+function load(){
+  const s=document.createElement('script');
+  s.src = gvUrl(SS, 'headers=1&sheet='+encodeURIComponent('企画進捗')+'&tqx=responseHandler:onKikaku&_='+Date.now());
+  s.onerror=()=>{ $('st').hidden=false; $('st').textContent='読み込めませんでした。通信を確認して、開き直してください。'; };
+  s.onload=()=>s.remove();
+  document.body.appendChild(s);
+}
+load();
+let lastLoad=Date.now();
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden && Date.now()-lastLoad>5*60000){ lastLoad=Date.now(); load(); } });
+</script>
+</body>
+</html>
